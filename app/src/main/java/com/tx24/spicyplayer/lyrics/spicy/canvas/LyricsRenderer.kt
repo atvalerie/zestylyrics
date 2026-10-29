@@ -229,12 +229,10 @@ private fun DrawScope.drawInactiveText(
     suppressBlur: Boolean,
     cssPx: Float,
 ) {
-    drawText(
-        textLayoutResult = layoutResult,
-        color = Color.Transparent,
-        shadow = inactiveShadow(plan, suppressBlur, cssPx),
-        topLeft = Offset(xPos, yPos),
-    )
+    val shadow = inactiveShadow(plan, suppressBlur, cssPx)
+    val topLeft = Offset(xPos, yPos)
+    if (drawShadowTextCached(layoutResult, topLeft, shadow)) return
+    drawText(textLayoutResult = layoutResult, color = Color.Transparent, shadow = shadow, topLeft = topLeft)
 }
 
 internal fun DrawScope.drawInterludeGroup(
