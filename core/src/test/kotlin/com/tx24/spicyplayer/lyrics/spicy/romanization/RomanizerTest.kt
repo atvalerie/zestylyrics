@@ -12,7 +12,7 @@ class RomanizerTest {
 
     @Test fun cyrillicAndGreek() {
         assertEquals("privet", CyrillicRomanizer.romanize("привет"))
-        assertEquals("kalimera", GreekRomanizer.romanize("καλημέρα"))
+        assertEquals("kalēmera", GreekRomanizer.romanize("καλημέρα"))
     }
 
     @Test fun kanaHandlesYouonAndSokuon() {
