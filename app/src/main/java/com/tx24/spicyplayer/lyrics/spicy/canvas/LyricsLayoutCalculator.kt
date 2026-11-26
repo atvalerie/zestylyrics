@@ -468,9 +468,13 @@ internal object LyricsLayoutCalculator {
                 gluedToPrevious[wIdx] = word.isPartOfWord && !romajiStartsWord
 
                 if (word.isLetterGroup) {
-                    var currentX = 0f
+                    // Each letter starts where the whole word's shaping puts it, kerning included.
+                    var charOffset = 0
+                    val wordStart = fullResult.getHorizontalPosition(0, true)
                     val graphemes = com.tx24.spicyplayer.lyrics.spicy.parser.GraphemeSegmenter.segment(text)
                     for (charIdx in graphemes.indices) {
+                        val currentX = kotlin.math.abs(fullResult.getHorizontalPosition(charOffset, true) - wordStart)
+                        charOffset += graphemes[charIdx].length
                         val charText = graphemes[charIdx]
                         // Two instances of the same letter within one word (e.g. the two "a"s in
                         // "california") would otherwise measure with identical (text, style) and
@@ -491,7 +495,6 @@ internal object LyricsLayoutCalculator {
                             isCjkPiece = charText.firstOrNull()?.let(::isCjk) == true,
                             isPartOfWord = charIdx > 0 || effectiveIsPartOfWord
                         ))
-                        currentX += charResult.size.width
                     }
                 } else if (fragments.size > 1) {
                     // One timed word wider than a row (a whole line timed as one span, often
@@ -528,8 +531,33 @@ internal object LyricsLayoutCalculator {
                 }
             }
 
+            // How far each piece moves the pen. Pieces are shaped one by one, so neither the
+            // font's kerning between the last letter of one syllable and the first of the next
+            // ("To"+"day") nor ligatures across the seam happen, and each width is rounded up
+            // to a whole pixel. A run of glued pieces is shaped once as the text it shows, and
+            // each piece advances by its span of that run: the seams space as the font does.
+            val advances = FloatArray(pieces.size) { pieces[it].layout.size.width.toFloat() }
+            var runStart = 0
+            while (runStart < pieces.size) {
+                var runEnd = runStart + 1
+                while (runEnd < pieces.size && pieces[runEnd].isPartOfWord) runEnd++
+                if (runEnd - runStart > 1) {
+                    val runText = buildString { for (k in runStart until runEnd) append(pieces[k].text) }
+                    val runLayout = textMeasurer.measure(runText, pieces[runStart].layout.layoutInput.style)
+                    var offset = 0
+                    var x = runLayout.getHorizontalPosition(0, true)
+                    for (k in runStart until runEnd) {
+                        offset += pieces[k].text.length
+                        val next = runLayout.getHorizontalPosition(offset, true)
+                        advances[k] = kotlin.math.abs(next - x)
+                        x = next
+                    }
+                }
+                runStart = runEnd
+            }
+
             val lineBreaks = LineWrapper.breaks(
-                pieces.map { LineWrapper.Piece(it.layout.size.width.toFloat(), it.text, it.isPartOfWord) },
+                pieces.mapIndexed { i, it -> LineWrapper.Piece(advances[i], it.text, it.isPartOfWord) },
                 maxWidth = lineMaxWidth,
                 wordGap = wordGap,
                 trailingGap = trailingGap,
@@ -537,7 +565,7 @@ internal object LyricsLayoutCalculator {
             )
 
             // Assemble WordLayouts into rows.
-            val allRows = mutableListOf<Pair<Float, List<WordLayout>>>()
+            val allRows = mutableListOf<Pair<Float, List<Pair<WordLayout, Float>>>>()
             var currentRowY = 0f
             var maxRowWidth = 0f
             val explicitRowHeight = metrics.lineHeightPx(fontSize.value)
@@ -546,11 +574,11 @@ internal object LyricsLayoutCalculator {
                 val startIdx = lineBreaks[b]
                 val endIdx = lineBreaks[b+1]
                 
-                val rowPieces = mutableListOf<WordLayout>()
+                val rowPieces = mutableListOf<Pair<WordLayout, Float>>()
                 var rowX = 0f
                 for (idx in startIdx until endIdx) {
                     val piece = pieces[idx]
-                    val pieceWidth = piece.layout.size.width.toFloat()
+                    val pieceWidth = advances[idx]
                     val actualGap = if (rowX > 0f && !piece.isPartOfWord) wordGap else 0f
                     
                     val baseline = piece.layout.firstBaseline
@@ -564,7 +592,7 @@ internal object LyricsLayoutCalculator {
                         charIndex = piece.charIdx,
                         fullWordWidth = piece.fullWidth,
                         startXOffset = piece.startX
-                    ))
+                    ) to pieceWidth)
                     rowX += pieceWidth + actualGap
                 }
                 
@@ -590,14 +618,14 @@ internal object LyricsLayoutCalculator {
             val wordLayouts = mutableListOf<WordLayout>()
             for ((rWidth, rowPieces) in allRows) {
                 val alignmentShift = if (isRightAligned) maxRowWidth - rWidth else 0f
-                for (wLayout in rowPieces) {
+                for ((wLayout, advance) in rowPieces) {
                     // Our layout builds each row left-to-right in source (logical reading) order.
                     // For LTR that's also visual order, but RTL reading order is right-to-left, so
                     // the row must be mirrored within its own width — otherwise words still read
                     // left-to-right, just shifted as a block (the bug: "words are ordered left to
                     // right" instead of right to left).
                     val mirroredX = if (lineIsRtl) {
-                        rWidth - wLayout.relativeOffset.x - wLayout.textLayoutResult.size.width
+                        rWidth - wLayout.relativeOffset.x - advance
                     } else {
                         wLayout.relativeOffset.x
                     }
