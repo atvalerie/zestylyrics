@@ -87,7 +87,20 @@ object RomanizationService {
                 }
             }
             if (capitalize) texts = capitalized(line, texts)
-            line.indices.map { i -> texts[i].takeIf { it.trim() != line[i].trim() && it.isNotBlank() } }
+            line.indices.map { i ->
+                val text = texts[i]
+                // A word gap the source runs together (から|I'm → kara I'm) is the one change to
+                // a syllable that is otherwise as written, so it is kept.
+                val gapOnly = text.startsWith(' ') && !line[i].startsWith(' ') &&
+                    line.getOrNull(i - 1)?.lastOrNull()?.isWhitespace() == false
+                when {
+                    text.trim() == line[i].trim() && !gapOnly -> null
+                    // Script that reads as nothing (a っ sung as a stop) shows as nothing, not as
+                    // the original letters.
+                    text.isBlank() -> if (ScriptDetector.detect(line[i]).any { it != Script.LATIN }) "" else null
+                    else -> text
+                }
+            }
         }
     }
 
@@ -108,16 +121,34 @@ object RomanizationService {
         return texts.mapIndexed { i, t -> readings.subList(starts[i], starts[i] + t.length) }
     }
 
-    /** [texts] with a capital on the line's first word when that word was romanized; Latin words stay as written. */
+    /**
+     * [texts] with a capital on the first romanized word of the line and of every sentence in it
+     * (sou kanzentai? AI? nante → Sou kanzentai? AI? Nante). Words already in Latin letters, and
+     * syllables left unchanged, stay as written.
+     */
     private fun capitalized(original: List<String>, texts: List<String>): List<String> {
-        val first = original.indexOfFirst { it.any(Char::isLetter) }
-        if (first < 0 || texts[first] == original[first]) return texts
-        val letter = original[first].first(Char::isLetter)
-        if (Character.UnicodeScript.of(letter.code) == Character.UnicodeScript.LATIN) return texts
-        val at = texts[first].indexOfFirst(Char::isLetter)
-        if (at < 0) return texts
-        return texts.toMutableList().also {
-            it[first] = texts[first].replaceRange(at, at + 1, texts[first][at].uppercaseChar().toString())
+        var starts = true
+        return texts.mapIndexed { i, text ->
+            val firstLetter = original[i].firstOrNull(Char::isLetter)
+            val latin = firstLetter != null && Character.UnicodeScript.of(firstLetter.code) == Character.UnicodeScript.LATIN
+            val capitalizes = text != original[i] && !latin
+            val chars = text.toCharArray()
+            chars.forEachIndexed { at, c ->
+                if (c.isLetter()) {
+                    if (starts && capitalizes) chars[at] = c.uppercaseChar()
+                    starts = false
+                } else if (endsSentence(chars, at)) {
+                    starts = true
+                }
+            }
+            String(chars)
         }
+    }
+
+    /** Ends a sentence: ! and ? (either width), 。, or a single full stop ("..." trails off). */
+    private fun endsSentence(chars: CharArray, at: Int): Boolean = when (chars[at]) {
+        '!', '?', '！', '？', '。' -> true
+        '.' -> chars.getOrNull(at - 1) != '.' && chars.getOrNull(at + 1) != '.'
+        else -> false
     }
 }
