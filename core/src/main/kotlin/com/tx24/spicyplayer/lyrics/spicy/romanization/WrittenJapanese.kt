@@ -187,13 +187,29 @@ internal object WrittenJapanese {
     }
 
     /**
+     * Conjunctive particles that link two clauses are words of their own (itai kara, iku kedo,
+     * ame na node); the ones that make a verb form (te, de, ba, nagara) stay on the verb.
+     */
+    private val LINKS_CLAUSES = setOf("から", "けど", "けれど", "けれども", "が", "のに", "ので", "し", "と", "ものの")
+
+    /** A piece of a Latin word: letters, digits or an apostrophe. */
+    private val LATIN_WORD = Regex("^[\\p{IsLatin}\\p{N}'’]+$")
+
+    /**
      * Endings that stay on the word before: verb and adjective endings (yonde, ita, ikou), て/で,
      * and suffixes. A copula after a noun stays its own word (suki da).
      */
     private fun attaches(token: Token, previous: Token): Boolean =
         (token.pos == "助動詞" && previous.pos in INFLECTING) ||
-            (token.pos == "助詞" && token.posDetail == "接続助詞") ||
+            (token.pos == "助詞" && token.posDetail == "接続助詞" && token.surface !in LINKS_CLAUSES) ||
             token.posDetail == "接尾" ||
+            // Latin letters and marks written together are one word (I'm, don't); the dictionary
+            // splits them at the apostrophe.
+            (LATIN_WORD.matches(previous.surface) && LATIN_WORD.matches(token.surface)) ||
+            // A one-kanji noun the dictionary split off the noun after it is part of it
+            // (完|全体 → kanzentai).
+            (previous.pos == "名詞" && previous.posDetail == "一般" && previous.surface.length == 1 &&
+                isKanji(previous.surface[0]) && token.pos == "名詞" && token.surface.all(::isKanji)) ||
             // Casual ん (やってんの) is said as part of the word before.
             token.surface == "ん" || token.surface == "ン" ||
             // A ー on its own stretches the sound before it (せー → see).
