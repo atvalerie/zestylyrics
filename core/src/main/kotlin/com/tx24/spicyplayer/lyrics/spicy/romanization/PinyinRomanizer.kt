@@ -2,8 +2,8 @@ package com.tx24.spicyplayer.lyrics.spicy.romanization
 
 /**
  * Chinese (Han → pinyin with tone marks) from the `pinyin` 4.0.0 package's dictionaries (MIT).
- * Each run of Han characters is read by word, the longest known word first, so a character with
- * several readings takes the one its word uses (行走 → xíng zǒu, 长大 → zhǎng dà); a character
+ * Each run of Han characters is read by word, the longest known words first (see [segment]), so a
+ * character with several readings takes the one its word uses (行走 → xíng zǒu, 长大 → zhǎng dà); a character
  * in no known word takes its most common reading.
  *
  * `romanization/pinyin.txt` is the character dictionary, reduced to the first reading per
@@ -62,15 +62,45 @@ object PinyinRomanizer : Romanizer {
             }
             var end = at
             while (end < text.length && dict[text[end].code] != null) end++
-            // The longest known word starting here, then on from its end.
-            while (at < end) {
-                var length = minOf(LONGEST_WORD, end - at)
-                while (length > 1 && text.substring(at, at + length) !in words) length--
-                if (length > 1) words[text.substring(at, at + length)]?.forEachIndexed { i, reading -> out[at + i] = reading }
-                at += length
+            for (word in segment(text, at, end)) {
+                if (word.last - word.first < 1) continue
+                words[text.substring(word.first, word.last + 1)]?.forEachIndexed { i, reading -> out[word.first + i] = reading }
             }
+            at = end
         }
         return out
+    }
+
+    /**
+     * Splits the Han run text[start, end) into known words, longest first, both from the left and
+     * from the right, and keeps the split with fewer words, then fewer lone characters; a tie goes
+     * to the split from the right, which reads more Chinese right (银行行走 → 银|行|行走, where
+     * from the left 行行 would take the bank's 行).
+     */
+    private fun segment(text: String, start: Int, end: Int): List<IntRange> {
+        fun known(from: Int, length: Int) = length == 1 || text.substring(from, from + length) in words
+        val forward = ArrayList<IntRange>()
+        var at = start
+        while (at < end) {
+            var length = minOf(LONGEST_WORD, end - at)
+            while (!known(at, length)) length--
+            forward += at until at + length
+            at += length
+        }
+        val backward = ArrayList<IntRange>()
+        at = end
+        while (at > start) {
+            var length = minOf(LONGEST_WORD, at - start)
+            while (!known(at - length, length)) length--
+            backward.add(0, at - length until at)
+            at -= length
+        }
+        val lone = { split: List<IntRange> -> split.count { it.first == it.last } }
+        return when {
+            forward.size != backward.size -> if (forward.size < backward.size) forward else backward
+            lone(forward) < lone(backward) -> forward
+            else -> backward
+        }
     }
 
     /** [chars] read as [readings], Han readings spaced from each other and from the words beside them. */
