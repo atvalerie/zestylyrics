@@ -38,6 +38,7 @@ android {
         buildConfigField("String", "UMAMI_WEBSITE_ID", "\"$umamiSite\"")
         // Only release builds send; see the build types.
         buildConfigField("boolean", "USAGE_STATS", "false")
+        buildConfigField("boolean", "UPDATES", "true")
     }
 
     buildTypes {
@@ -64,6 +65,8 @@ android {
             applicationIdSuffix = ".profile"
             versionNameSuffix = "-profile"
             buildConfigField("boolean", "USAGE_STATS", "false")
+            // Releases are another app id, so they can't install over this one.
+            buildConfigField("boolean", "UPDATES", "false")
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += "release"
             resValue("string", "app_name", "Spicy Lyrics Mobile Profile")
