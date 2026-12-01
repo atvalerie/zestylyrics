@@ -320,15 +320,26 @@ internal fun MoreOptions(summary: String, content: @Composable () -> Unit) {
 internal fun LyricsContent(state: PlayerUiState, viewModel: ExternalPlaybackViewModel, settings: AppSettings) {
     SettingRow(
         label = "Renderer Visual Style",
-        description = "How the lyrics look and move. Spring is the default; Bloom fills each line behind one soft edge.",
+        description = "How the lyrics look and move. Spring is the default; Bloom fills each line behind one soft edge; Braccato takes Better Lyrics themes.",
         icon = Icons.Rounded.Style,
-        searchDescription = "Lyrics Style. Simple Lyrics Mode, Refreshed Simple Lyrics, Apple Music style. Spring, Bloom.",
+        searchDescription = "Lyrics Style. Simple Lyrics Mode, Refreshed Simple Lyrics, Apple Music style. Spring, Bloom, Braccato.",
     ) {
         SpicySelect(
             value = settings.rendererStyle.name,
             options = RendererStyle.entries.map { it.name },
             labels = RendererStyle.entries.map { it.label },
             onChange = { settings.rendererStyle = RendererStyle.valueOf(it) },
+        )
+    }
+    SubPageCard {
+        SubPageRow(
+            SettingsPage.Braccato,
+            Icons.Rounded.Palette,
+            when {
+                settings.rendererStyle != RendererStyle.Braccato -> "Themes and effects for the Braccato style"
+                settings.braccatoThemeName.isNotBlank() -> "Theme: ${settings.braccatoThemeName}"
+                else -> "Default theme"
+            },
         )
     }
     ToggleRow(

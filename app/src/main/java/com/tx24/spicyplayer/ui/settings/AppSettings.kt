@@ -54,6 +54,15 @@ class AppSettings(private val prefs: SharedPreferences) {
     var animatedUnderRows by boolean("animatedUnderRows", false)
 
     var rendererStyle by enum(RendererStyleMigration.KEY, RendererStyle.Spring)
+    /** The Braccato style's theme stylesheet, and the name it was imported under. */
+    var braccatoTheme by string("braccatoTheme", "")
+    var braccatoThemeName by string("braccatoThemeName", "")
+    var braccatoLetterWave by enum("braccatoLetterWave", BraccatoLetterWave.Theme)
+    var braccatoGlow by boolean("braccatoGlow", true)
+    var braccatoWobble by boolean("braccatoWobble", true)
+    var braccatoLineScale by boolean("braccatoLineScale", true)
+    var braccatoSwipe by boolean("braccatoSwipe", true)
+    var braccatoFade by boolean("braccatoFade", true)
     /** Shown as "Fade Away Previous Lines"; the key keeps its old name. */
     var minimalLyricsMode by boolean("minimalLyricsMode", false)
     var originalWordMotion by boolean("originalWordMotion", false)
@@ -431,6 +440,14 @@ enum class AmbientDelay(val label: String, val millis: Long) {
     Minute("1 minute", 60_000L),
     TwoMinutes("2 minutes", 120_000L),
     FiveMinutes("5 minutes", 300_000L),
+}
+
+/** Braccato's letter wave: as the theme sets it, or forced on, off, or for held words only. */
+enum class BraccatoLetterWave(val label: String) {
+    Theme("As the theme sets it"),
+    On("Every word"),
+    Long("Held words only"),
+    Off("Off"),
 }
 
 /** Where the song's release year shows beside the artists, if at all. */

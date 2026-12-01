@@ -111,6 +111,8 @@ data class RenderConfig(
      */
     val animatedUnderRows: Boolean = false,
     val scroll: ScrollConfig = ScrollConfig(),
+    /** Set for the Braccato style, which draws with its own renderer instead. */
+    val braccato: com.tx24.spicyplayer.lyrics.braccato.BraccatoOptions? = null,
 ) {
     val isBloom: Boolean get() = bloom
     val isMinimal: Boolean get() = minimalLyricsMode

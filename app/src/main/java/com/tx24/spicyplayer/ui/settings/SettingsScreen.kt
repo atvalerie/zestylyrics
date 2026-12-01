@@ -172,6 +172,7 @@ internal enum class SettingsPage(
 ) {
     ThisSong("This song"),
     Lyrics("Lyrics"),
+    Braccato("Braccato", parent = Lyrics),
     Translation("Romanization & Translation"),
     ScrollSync("Scroll & Sync"),
     Background("Background"),
@@ -549,6 +550,7 @@ private fun PageContent(
     when (page) {
         SettingsPage.ThisSong -> ThisSongContent(state, viewModel, onOpenLyricsManager, onOpenSpotifySearch)
         SettingsPage.Lyrics -> LyricsContent(state, viewModel, settings)
+        SettingsPage.Braccato -> BraccatoContent(settings)
         SettingsPage.Translation -> RomanizationTranslationContent(state, viewModel, settings)
         SettingsPage.ScrollSync -> ScrollSyncContent(state, viewModel, settings)
         SettingsPage.Background -> BackgroundContent(settings, viewModel)
@@ -639,6 +641,7 @@ private fun PageSkeleton(page: SettingsPage) {
             SettingsSkeleton(rows = 5)
         }
         SettingsPage.Lyrics -> SettingsSkeleton(rows = 7)
+        SettingsPage.Braccato -> SettingsSkeleton(rows = 8)
         SettingsPage.Translation -> SettingsSkeleton(rows = 6)
         SettingsPage.ScrollSync -> SettingsSkeleton(rows = 9)
         SettingsPage.Background -> SettingsSkeleton(rows = 4)

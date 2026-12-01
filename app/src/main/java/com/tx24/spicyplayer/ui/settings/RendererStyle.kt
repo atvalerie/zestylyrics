@@ -3,11 +3,12 @@ package com.tx24.spicyplayer.ui.settings
 /**
  * How the synced lyrics look and move. Spring is the original renderer; Bloom fills each line
  * behind one soft edge, swells held words letter by letter, and follows the song with a staggered
- * scroll.
+ * scroll. Braccato draws on the GPU and takes Better Lyrics themes.
  */
 enum class RendererStyle(val label: String) {
     Spring("Spring (Default)"),
     Bloom("Bloom"),
+    Braccato("Braccato"),
 }
 
 /**

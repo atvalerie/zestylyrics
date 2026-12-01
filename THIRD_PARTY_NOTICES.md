@@ -10,6 +10,8 @@ Spicy Lyrics Mobile is licensed under the [GNU Affero General Public License, ve
 | [Spicy Lyrics fork](https://github.com/iPixelGalaxy/spicy-lyrics) by iPixelGalaxy | Settings layout, source cards, the legacy background and pop-up styling | AGPL-3.0 |
 | [mild-lyrics](https://github.com/gcoolL/mild-lyrics) by gcoolL | Source fetching order, lyric blends and Genius romanization alignment | N/A |
 | [@kawarp/core](https://github.com/better-lyrics/kawarp) 1.2.2, Copyright (c) 2026 Better Lyrics | The animated background | MIT |
+| [braccato](https://github.com/better-lyrics/braccato) (`next` branch, `packages/core-rs` and the stylesheets in `packages/core`), Copyright (c) 2025 Better Lyrics | The Braccato renderer style: song building, line layout, theme reading, scrolling, painting, the GPU line pages and shaders, and its built-in stylesheets | MIT |
+| [rics](https://github.com/better-lyrics/rics) 0.3.22, Copyright (c) 2025 Better Lyrics | The theme language compiler for Braccato themes | MIT |
 | [cubic-spline](https://github.com/morganherlocker/cubic-spline), Copyright (c) 2014 Morgan Herlocker | Spline interpolation for word animation | MIT |
 | [spr](https://github.com/Fraktality/spr), Copyright (c) 2023 Fractality | Spring simulation | MIT |
 | [pinyin](https://github.com/hotoo/pinyin) 4.0.0, Copyright (c) 闲耘 | Chinese romanization, its character dictionary (`core/src/main/resources/romanization/pinyin.txt`) and its word dictionary (`core/src/main/resources/romanization/pinyin-phrases.txt`) | MIT |

@@ -111,6 +111,10 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import com.tx24.spicyplayer.lyrics.spicy.RenderConfig
+import com.tx24.spicyplayer.lyrics.braccato.BraccatoOptions
+import com.tx24.spicyplayer.lyrics.braccato.LetterWaveOverride
+import com.tx24.spicyplayer.lyrics.braccato.gpu.GlesSupport
+import com.tx24.spicyplayer.lyrics.braccato.view.BraccatoLyricsView
 import com.tx24.spicyplayer.lyrics.spicy.ScrollConfig
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -798,6 +802,18 @@ private fun LyricsApp(
             staticPace = viewModel::staticPace,
             bloomEarly = inPip,
         ),
+        braccato = if (settings.rendererStyle == RendererStyle.Braccato && GlesSupport.gles3(context)) {
+            BraccatoOptions(
+                themeCss = settings.braccatoTheme,
+                letterWave = LetterWaveOverride.valueOf(settings.braccatoLetterWave.name),
+                glow = settings.braccatoGlow && settings.glow && !lowPerformance,
+                wobble = settings.braccatoWobble,
+                lineScale = settings.braccatoLineScale,
+                swipe = settings.braccatoSwipe,
+                fade = settings.braccatoFade,
+                lineBlur = settings.distanceBlur && !lowPerformance,
+            )
+        } else null,
     )
     var showSettings by remember { mutableStateOf(false) }
     // The settings pages left open, so coming back from the floating window lands on the same one.
@@ -2304,6 +2320,27 @@ private fun LyricsPanelContent(
         LyricsState.Loading -> Unit
         is LyricsState.Error -> LyricsNotice(lyrics, noticeActions, noticeBottomPx, modifier)
         is LyricsState.Ready -> {
+            val braccato = config.braccato
+            if (braccato != null) {
+                BraccatoLyricsView(
+                    lines = lyrics.lines,
+                    lyricsType = lyrics.lyricsType,
+                    songwriters = lyrics.songwriters,
+                    translationLanguage = lyrics.translationLanguage,
+                    translations = translation?.texts?.takeIf { it.size == lyrics.lines.size },
+                    options = braccato,
+                    currentTimeMs = currentTimeMs,
+                    isPlaying = isPlaying,
+                    onSeek = onSeek,
+                    romanize = romanize,
+                    fontSizeScale = fontSizeScale,
+                    visible = visible,
+                    focusLiftPx = centredLiftPx,
+                    activeLineTopPx = activeLineTopPx,
+                    modifier = modifier,
+                )
+                return
+            }
             val originalLines = remember(lyrics.lines) {
                 lyrics.lines.map { line ->
                     Line(

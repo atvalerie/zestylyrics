@@ -1,0 +1,46 @@
+/*
+ * Impatient theme for Better Lyrics FOR BLYRICS 3.1.0-canary 1
+ * Inspired by the Toxi lyrics renderer at https://toxiplays.github.io/ttmlrenderer/
+ *
+ * Copyright © 2026 tezvii
+ * This work is free. You can redistribute it and/or modify it under the terms
+ * of the Do What The Fuck You Want To Public License, Version 2, as published
+ * by Sam Hocevar. See http://www.wtfpl.net/ for more details.
+ *
+ * Disclaimer: i don't know what i'm doing lmfao
+ */
+
+/*
+  blyrics-long-word-threshold = 999999;
+  blyrics-letter-wave = 0;
+  blyrics-line-scroll-duration = 0.4s;
+  blyrics-line-scroll-above-duration = 0.4s;
+  blyrics-line-scroll-below-duration = 0.4s;
+*/
+
+:root {
+  --blyrics-letter-wave = 0;
+  --blyrics-long-word-threshold = 999999999;
+  --blyrics-animate-word-wobble: 1;
+  --blyrics-wobble-duration: 300ms;
+  --blyrics-word-wobble-duration-ratio: 2.5;
+}
+
+.blyrics-container[data-sync="richsync"] {
+  --blyrics-lyric-scroll-timing-function: cubic-bezier(0.594, 0.251, 0.23, 1.004);
+  --blyrics-scroll-timing-offset: 0.2s;
+  --blyrics-richsync-timing-offset: 0.150s;
+
+  /* WebGL syllable wobble. */
+  --blyrics-word-wobble-scope: syllable;
+  --blyrics-word-wobble-transform-from: translateY(0) scaleY(1) scaleX(1);
+  --blyrics-word-wobble-transform-peak: translateY(0.05em) scaleY(1.1) scaleX(0.95);
+  --blyrics-word-wobble-transform-settle: translateY(0.14em) scaleY(1) scaleX(1);
+  --blyrics-word-wobble-transform-to: translateY(0) scaleY(1) scaleX(1);
+  --blyrics-word-wobble-peak-offset: 0.04;
+  --blyrics-word-wobble-settle-offset: 0.1;
+}
+
+.blyrics-word-group-long .blyrics--word:not(.blyrics-bidi-sensitive *) {
+  display: inline-block;
+}
