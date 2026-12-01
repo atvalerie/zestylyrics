@@ -30,6 +30,7 @@ import com.tx24.spicyplayer.lyrics.braccato.BraccatoOptions
 import com.tx24.spicyplayer.lyrics.braccato.core.lyricsOptions
 import com.tx24.spicyplayer.lyrics.braccato.core.toBraccatoLyrics
 import com.tx24.spicyplayer.lyrics.braccato.gpu.BraccatoSurface
+import com.tx24.spicyplayer.lyrics.braccato.layout.FontStore
 import com.tx24.spicyplayer.lyrics.braccato.rics.compileTheme
 import com.tx24.spicyplayer.lyrics.spicy.canvas.LyricsLayoutMetrics
 import com.tx24.spicyplayer.lyrics.spicy.canvas.lyricsMaskStops
@@ -100,6 +101,11 @@ fun BraccatoLyricsView(
     LaunchedEffect(options, compiledCss) {
         val css = compiledCss ?: return@LaunchedEffect
         send { setTheme(options.copy(themeCss = css)) }
+    }
+    LaunchedEffect(compiledCss) {
+        val css = compiledCss ?: return@LaunchedEffect
+        val fonts = FontStore.get(context).load(css)
+        send { setFonts(fonts) }
     }
 
     LaunchedEffect(lines, lyricsType, romanize, translations, translationLanguage, songwriters) {

@@ -9,15 +9,19 @@ import androidx.core.content.res.ResourcesCompat
 import com.tx24.spicyplayer.R
 import com.tx24.spicyplayer.lyrics.spicy.canvas.LyricScriptFont
 import com.tx24.spicyplayer.lyrics.spicy.canvas.ScriptFontSelector
+import java.io.File
 import java.util.Locale
 
 /**
- * Fonts from the app's bundled faces. The lyrics font stands in for every family but the generic
- * serif and monospace ones; Arabic-script and Georgian text get their own variable faces.
+ * Fonts by family: the first family in the list that is downloaded (see [FontStore]) or generic
+ * serif or monospace, else the app's lyrics font. Arabic-script and Georgian text get their own
+ * variable faces.
  */
 class AndroidFonts(context: Context) : Fonts {
     private val app = context.applicationContext
     private val faces = HashMap<Int, Typeface?>()
+    private var loaded: Map<String, List<LoadedFont>> = emptyMap()
+    private val fileFaces = HashMap<File, Typeface?>()
     private val measurePaint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
     private val metricsCache = HashMap<FontSpec, FontMetrics>()
     private val advances = object : LinkedHashMap<AdvanceKey, Float>(256, 0.75f, true) {
@@ -30,15 +34,50 @@ class AndroidFonts(context: Context) : Fonts {
         runCatching { ResourcesCompat.getFont(app, id) }.getOrNull()
     }
 
-    private enum class Generic { LYRICS, SERIF, MONOSPACE }
+    /** Replaces the downloaded fonts. Returns whether anything changed. */
+    fun setFaces(fonts: List<LoadedFont>): Boolean {
+        val next = fonts.groupBy { FontFaces.familyKey(it.family) }
+        if (next == loaded) return false
+        loaded = next
+        metricsCache.clear()
+        advances.clear()
+        return true
+    }
 
-    private fun generic(families: List<String>): Generic {
-        val first = families.firstOrNull()?.trim()?.lowercase(Locale.ROOT) ?: return Generic.LYRICS
-        return when (first) {
-            "serif", "ui-serif", "georgia", "times", "times new roman" -> Generic.SERIF
-            "monospace", "ui-monospace", "courier", "courier new", "menlo", "consolas", "monaco" -> Generic.MONOSPACE
-            else -> Generic.LYRICS
+    private sealed interface Pick {
+        data class File(val font: LoadedFont) : Pick
+        data object Serif : Pick
+        data object Monospace : Pick
+        data object Lyrics : Pick
+    }
+
+    private fun pick(families: List<String>, weight: Int, italic: Boolean): Pick {
+        for (family in families) {
+            val key = FontFaces.familyKey(family)
+            loaded[key]?.let { candidates -> best(candidates, weight, italic)?.let { return Pick.File(it) } }
+            when (key) {
+                "serif", "ui-serif", "georgia", "times", "times new roman" -> return Pick.Serif
+                "monospace", "ui-monospace", "courier", "courier new", "menlo", "consolas", "monaco" -> return Pick.Monospace
+            }
         }
+        return Pick.Lyrics
+    }
+
+    /** The face nearest [weight], preferring the right style. */
+    private fun best(candidates: List<LoadedFont>, weight: Int, italic: Boolean): LoadedFont? {
+        val usable = candidates.filter { fileFace(it.file) != null }
+        val styled = usable.filter { it.italic == italic }.ifEmpty { usable }
+        return styled.minByOrNull { font ->
+            when {
+                weight in font.weights -> 0
+                weight < font.weights.first -> font.weights.first - weight
+                else -> weight - font.weights.last
+            }
+        }
+    }
+
+    private fun fileFace(file: File): Typeface? = fileFaces.getOrPut(file) {
+        runCatching { Typeface.createFromFile(file) }.getOrNull()
     }
 
     private fun lyricsFace(weight: Int): Typeface? = face(
@@ -59,16 +98,22 @@ class AndroidFonts(context: Context) : Fonts {
      */
     fun configure(paint: TextPaint, font: FontSpec, letterSpacingPx: Float, text: String, lang: String = "") {
         var variable = false
-        val face: Typeface = when (generic(font.families)) {
-            Generic.SERIF -> Typeface.create(Typeface.SERIF, if (font.weight >= 600) Typeface.BOLD else Typeface.NORMAL)
-            Generic.MONOSPACE -> Typeface.create(Typeface.MONOSPACE, if (font.weight >= 600) Typeface.BOLD else Typeface.NORMAL)
-            Generic.LYRICS -> when (ScriptFontSelector.select(text)) {
-                LyricScriptFont.DEFAULT -> lyricsFace(font.weight)
-                LyricScriptFont.VAZIRMATN -> face(R.font.vazirmatn_variable).also { variable = true }
-                LyricScriptFont.NOTO_SANS_GEORGIAN -> face(R.font.noto_sans_georgian_variable).also { variable = true }
-            } ?: Typeface.DEFAULT
-        }
-        paint.typeface = italic(face, font.italic)
+        var styled = false
+        val script = ScriptFontSelector.select(text)
+        val face: Typeface = when (script) {
+            LyricScriptFont.VAZIRMATN -> face(R.font.vazirmatn_variable).also { variable = true }
+            LyricScriptFont.NOTO_SANS_GEORGIAN -> face(R.font.noto_sans_georgian_variable).also { variable = true }
+            LyricScriptFont.DEFAULT -> when (val pick = pick(font.families, font.weight, font.italic)) {
+                is Pick.File -> fileFace(pick.font.file)?.also {
+                    variable = pick.font.weights.first != pick.font.weights.last
+                    styled = pick.font.italic == font.italic
+                }
+                Pick.Serif -> Typeface.create(Typeface.SERIF, if (font.weight >= 600) Typeface.BOLD else Typeface.NORMAL)
+                Pick.Monospace -> Typeface.create(Typeface.MONOSPACE, if (font.weight >= 600) Typeface.BOLD else Typeface.NORMAL)
+                Pick.Lyrics -> lyricsFace(font.weight)
+            }
+        } ?: Typeface.DEFAULT
+        paint.typeface = if (styled) face else italic(face, font.italic)
         paint.textSize = font.sizePx
         paint.letterSpacing = if (font.sizePx > 0f) letterSpacingPx / font.sizePx else 0f
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

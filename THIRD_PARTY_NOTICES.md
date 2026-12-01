@@ -29,6 +29,7 @@ Kuromoji (Apache-2.0), OkHttp and Retrofit (Apache-2.0), Gson (Apache-2.0), Coil
 | --- | --- |
 | [Vazirmatn](https://github.com/rastikerdar/vazirmatn), Copyright 2015 The Vazirmatn Project Authors | SIL Open Font License 1.1 |
 | [Noto Sans Georgian](https://github.com/notofonts/georgian), Copyright 2022 The Noto Project Authors | SIL Open Font License 1.1 |
+| [Satoshi](https://www.fontshare.com/fonts/satoshi) by Indian Type Foundry, the Braccato style's default font. It is not bundled: the app downloads it from Fontshare the first time it's needed and keeps it on the device | ITF Free Font License |
 
 ## MIT License
 

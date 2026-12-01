@@ -43,6 +43,7 @@ import com.tx24.spicyplayer.lyrics.braccato.layout.Layout
 import com.tx24.spicyplayer.lyrics.braccato.layout.LayoutDom
 import com.tx24.spicyplayer.lyrics.braccato.layout.LineDom
 import com.tx24.spicyplayer.lyrics.braccato.layout.LineLayout
+import com.tx24.spicyplayer.lyrics.braccato.layout.LoadedFont
 import com.tx24.spicyplayer.lyrics.braccato.layout.Measured
 import com.tx24.spicyplayer.lyrics.braccato.layout.Owner
 import com.tx24.spicyplayer.lyrics.braccato.layout.Rasterizer
@@ -62,6 +63,8 @@ import com.tx24.spicyplayer.lyrics.braccato.paint.Placement as LinePlacement
 
 /** A blur narrower than this many device pixels is not worth blurring: drawn as it is. */
 private const val MIN_BLUR_PX = 1f
+/** How far in from each side the lyric text starts, as a fraction of the view's width. */
+private const val SIDE_EDGE = 0.05f
 /** Lines are built this far ahead of their time while playing. */
 private const val PREPARE_S = 2f
 /** Lines this many viewports away are rasterized ahead, and dropped beyond the second number. */
@@ -354,6 +357,14 @@ class BraccatoRenderer(
         rootFontPx = px
         root.setStyle("font-size", cssPx(px))
         engine = makeEngine()
+        needsLayout = true
+        requestFrame()
+    }
+
+    /** Downloaded font files, by the family names stylesheets ask for. Lines are measured and drawn again. */
+    fun setFonts(faces: List<LoadedFont>) {
+        if (!fonts.setFaces(faces)) return
+        releaseTextures()
         needsLayout = true
         requestFrame()
     }
@@ -993,6 +1004,13 @@ class BraccatoRenderer(
         this.prior = null
         readTheme()
         measureViewport()
+        // Text starts SIDE_EDGE of the width in from either side, level with the app's header; the
+        // line's own padding counts toward it.
+        val lineInset = dom.lines.firstOrNull()?.let { styles().computed(it.element).length("padding-left", viewWidth) } ?: 0f
+        val side = cssPx(maxOf(viewWidth * SIDE_EDGE - lineInset, 0f))
+        container.setStyle("padding-left", side)
+        container.setStyle("padding-right", side)
+        styleDirty = true
         val measured = Layout.measure(dom, song, theme, Theme.rootFontPx(styles(), root), styles(), fonts, viewWidth)
 
         // Room above the first line and below the last so both can reach the target position: the

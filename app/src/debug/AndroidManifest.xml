@@ -5,5 +5,16 @@
             android:name="com.tx24.spicyplayer.lyrics.braccato.BraccatoPreviewActivity"
             android:exported="true"
             android:theme="@style/Theme.SpicyLyricsMobile" />
+        <activity
+            android:name="com.tx24.spicyplayer.debugplayer.TestPlayerActivity"
+            android:exported="true"
+            android:label="Test Player"
+            android:taskAffinity="com.tx24.spicyplayer.debugplayer"
+            android:theme="@style/Theme.SpicyLyricsMobile">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
     </application>
 </manifest>
