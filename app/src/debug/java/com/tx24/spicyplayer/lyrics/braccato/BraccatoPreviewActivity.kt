@@ -14,13 +14,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import com.tx24.spicyplayer.lyrics.TimedLine
 import com.tx24.spicyplayer.lyrics.TimedWord
+import com.tx24.spicyplayer.lyrics.braccato.core.TtmlParser
 import com.tx24.spicyplayer.lyrics.braccato.view.BraccatoLyricsView
 import com.tx24.spicyplayer.lyrics.spicy.models.LineRole
 import com.tx24.spicyplayer.lyrics.spicy.models.LyricsType
 
 /**
  * Debug builds only: sample word-synced lyrics on a looping clock through the Braccato view.
- * Extras: `theme` = "impatient" for the bundled test theme, `wave` = Theme/On/Long/Off.
+ * Extras: `theme` = "impatient" for the bundled test theme, `wave` = Theme/On/Long/Off,
+ * `ttml` = a TTML file under assets/braccato to play instead, `t` = seconds to start from,
+ * `paused` = true to hold there.
  */
 class BraccatoPreviewActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -31,24 +34,33 @@ class BraccatoPreviewActivity : ComponentActivity() {
         }
         val wave = intent.getStringExtra("wave")?.let { name -> LetterWaveOverride.entries.firstOrNull { it.name == name } }
             ?: LetterWaveOverride.Theme
+        val ttml = intent.getStringExtra("ttml")?.let { name ->
+            assets.open("braccato/$name").bufferedReader().use { it.readText() }
+        }
+        val startMs = ((intent.getStringExtra("t")?.toDoubleOrNull() ?: 0.0) * 1000).toLong()
+        val paused = intent.getStringExtra("paused") == "true"
         val options = BraccatoOptions(themeCss = css, letterWave = wave)
         val lines = sampleLines()
-        val loopMs = lines.last().endMs + 3000L
+        val loopMs = ttml?.let { text ->
+            TtmlParser.parse(text).lyrics.maxOfOrNull { it.startTimeMs + it.durationMs }?.toLong()
+        } ?: (lines.last().endMs + 3000L)
         val startedAt = SystemClock.uptimeMillis()
         setContent {
-            var seekBase by remember { mutableLongStateOf(0L) }
+            var seekBase by remember { mutableLongStateOf(startMs) }
             var seekAt by remember { mutableLongStateOf(startedAt) }
             BraccatoLyricsView(
                 lines = lines,
-                ttml = null,
+                ttml = ttml,
                 durationMs = loopMs,
                 lyricsType = LyricsType.Syllable,
                 songwriters = listOf("Sample Writer"),
                 translationLanguage = null,
                 translations = null,
                 options = options,
-                currentTimeMs = { (seekBase + SystemClock.uptimeMillis() - seekAt) % loopMs },
-                isPlaying = true,
+                currentTimeMs = {
+                    if (paused) seekBase else (seekBase + SystemClock.uptimeMillis() - seekAt) % loopMs
+                },
+                isPlaying = !paused,
                 onSeek = { ms ->
                     android.util.Log.d("BraccatoPreview", "seek to $ms")
                     seekBase = ms

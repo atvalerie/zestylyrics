@@ -1316,7 +1316,7 @@ class BraccatoRenderer(
         // Whether autoscroll moved this frame, which has the glide's start to draw.
         var committed = false
         if ((animating || first) && following && !stage && (started || autoscroll.force || first) && measured != null) {
-            val plan = autoscroll.tick(scrollLines, creditsScrollLine, scrollTime, scrollParams, viewport, scrollTop, jumped || first)
+            val plan = autoscroll.tick(scrollLines, creditsScrollLine, scrollTime, scrollParams, viewport, scrollTop, jumped || first, lyric)
             if (plan != null) {
                 // Written first, so the glide starts from where the scroll landed.
                 writeScrollTop(plan.to)

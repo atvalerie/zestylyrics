@@ -22,19 +22,21 @@ fun lyricsOptions(
 /**
  * The app's lines as [Lyric]s, for lyrics that have no TTML. Word-synced lines get one part per
  * word; line-synced, untimed and static lines get only their text, so the song staggers their
- * words. Background lines join the lead line of their group in brackets, and interludes become
- * instrumental lyrics.
+ * words. Background lines join the lead line of their group in brackets, and interludes, like any
+ * synced silence over five seconds (the outro measured against [durationMs]), become instrumental
+ * lyrics.
  */
 fun toBraccatoLyrics(
     lines: List<TimedLine>,
     type: LyricsType,
     romanize: Boolean,
     translationLanguage: String?,
+    durationMs: Double = 0.0,
 ): List<Lyric> {
     val backgroundsOf = backgroundsByLead(lines)
     val folded = backgroundsOf.values.flatten().toSet()
     val language = translationLanguage.orEmpty()
-    return lines.withIndex().filter { it.value !in folded }.map { (index, line) ->
+    val lyrics = lines.withIndex().filter { it.value !in folded }.map { (index, line) ->
         when (line.role) {
             LineRole.INTERLUDE -> Lyric(
                 startTimeMs = if (type == LyricsType.Static) 0.0 else line.startMs.toDouble(),
@@ -46,6 +48,7 @@ fun toBraccatoLyrics(
             else -> convert(line, backgroundsOf[index].orEmpty(), type, romanize, language)
         }
     }
+    return if (type == LyricsType.Static) lyrics else TtmlParser.insertInstrumentalBreaks(lyrics, durationMs)
 }
 
 /**

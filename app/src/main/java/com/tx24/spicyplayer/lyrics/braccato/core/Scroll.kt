@@ -60,6 +60,8 @@ class AutoScroll {
     /** The lines the last committed scroll followed. */
     private var committed: List<Int> = emptyList()
     private var pinned: Int? = null
+    /** The line still being sung that held the last scroll back, so it stayed in view. */
+    private var held: Int? = null
     private var creditsFocused = false
     /** Set by anything that should re-target on the next tick: a relayout, a resume. */
     var force = false
@@ -69,6 +71,7 @@ class AutoScroll {
     fun reset() {
         committed = emptyList()
         pinned = null
+        held = null
         creditsFocused = false
         force = true
         lastWritten = null
@@ -88,9 +91,13 @@ class AutoScroll {
     fun remap(newIndex: (Int) -> Int?) {
         committed = committed.mapNotNull(newIndex)
         pinned = pinned?.let(newIndex)
+        held = held?.let(newIndex)
     }
 
-    /** Decides whether to scroll this tick and where to. */
+    /**
+     * Decides whether to scroll this tick and where to. [s] is the scroll's time, which runs ahead
+     * of [lyric], the audio's.
+     */
     fun tick(
         lines: List<ScrollLine>,
         credits: ScrollLine?,
@@ -99,6 +106,7 @@ class AutoScroll {
         view: Viewport,
         scrollTop: Float,
         jumped: Boolean,
+        lyric: Float = s,
     ): Plan? {
         if (lines.isEmpty()) return null
         val focused = focused(lines, s, params.earlyConsiderS)
@@ -114,8 +122,9 @@ class AutoScroll {
 
         val sung = followed.filter { it == lead || s < lines[it].endS - params.endingThresholdS }
         val pinnedFinished = pinned.let { p -> p != null && (p !in sung || s >= lines[p].endS) }
+        val heldFinished = held.let { h -> h != null && (h >= lines.size || lyric >= lines[h].endS) }
 
-        val mustCommit = jumped || reachedNew || creditsChanged || pinnedFinished || force
+        val mustCommit = jumped || reachedNew || creditsChanged || pinnedFinished || heldFinished || force
         if (!mustCommit) return null
         force = false
         creditsFocused = nowCreditsFocused
@@ -136,6 +145,11 @@ class AutoScroll {
         val average = centres / sung.size.toFloat()
         var target = clampTo(average - targetOffset, last)
         target = minOf(target, first.top - view.insetTop)
+        // A line still being sung keeps its top in view, though the scroll has moved on from it.
+        held = (0..lead).firstOrNull { i ->
+            lyric >= lines[i].startS && lyric < lines[i].endS && lines[i].top - view.insetTop < target
+        }
+        held?.let { target = lines[it].top - view.insetTop }
         target = clampTo(target, lines[anchor])
         val overflows = last.top + last.height - first.top > visibleBottom - view.insetTop
         pinned = if (overflows) anchor else null

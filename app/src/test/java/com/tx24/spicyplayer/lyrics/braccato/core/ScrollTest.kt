@@ -76,6 +76,30 @@ class ScrollTest {
     }
 
     @Test
+    fun `a line still being sung stays in view until it ends`() {
+        // Line 1 runs to 3.5 s; line 2 starts at 3 s. The view keeps its lines 20 px from the top.
+        val lines = listOf(line(0f, 0f), ScrollLine(1.5f, 2f, 100f, 100f, false), line(3f, 200f), line(6f, 300f))
+        val scroll = AutoScroll()
+        val params = ScrollParams(0.1f, 0.54f, 0.5f)
+        val view = Viewport(400f, 20f, 0f, 1000f)
+        val early = scroll.tick(lines, null, 3.2f, params, view, 0f, false, lyric = 3f)
+        assertEquals("line 1 at the focus, line 2 under it", 80f, early!!.to)
+        assertNull(scroll.tick(lines, null, 3.4f, params, view, 80f, false, lyric = 3.2f))
+        val released = scroll.tick(lines, null, 3.7f, params, view, 80f, false, lyric = 3.5f)
+        assertEquals("line 2 at the focus", 180f, released!!.to)
+    }
+
+    @Test
+    fun `the scroll ahead of the audio waits for the line before to end`() {
+        val lines = listOf(line(0f, 0f), line(2f, 100f), line(4f, 200f))
+        val scroll = AutoScroll()
+        val params = ScrollParams(0.1f, 0.54f, 0.5f)
+        val view = Viewport(400f, 20f, 0f, 1000f)
+        assertNull("line 1 holds at the focus", scroll.tick(lines, null, 4f, params, view, 80f, false, lyric = 3.8f))
+        assertEquals(180f, scroll.tick(lines, null, 4.2f, params, view, 80f, false, lyric = 4f)!!.to)
+    }
+
+    @Test
     fun `credits take the focus during a closing instrumental`() {
         val lines = listOf(
             ScrollLine(0f, 2f, 500f, 100f, false),

@@ -69,6 +69,19 @@ class LyricsConversionTest {
     }
 
     @Test
+    fun `long synced silences become instrumentals`() {
+        val lines = listOf(
+            TimedLine(8000, 9000, listOf(word("late", 8000, 9000))),
+            TimedLine(9000, 10000, listOf(word("then", 9000, 10000))),
+        )
+        val lyrics = toBraccatoLyrics(lines, LyricsType.Line, false, null, durationMs = 20000.0)
+        assertEquals(listOf(true, false, false, true), lyrics.map { it.isInstrumental })
+        assertEquals(8000.0, lyrics.first().durationMs, 0.0)
+        assertEquals(10000.0, lyrics.last().startTimeMs, 0.0)
+        assertTrue(toBraccatoLyrics(lines, LyricsType.Static, false, null, durationMs = 20000.0).none { it.isInstrumental })
+    }
+
+    @Test
     fun `background lines fold into their lead`() {
         val lines = listOf(
             TimedLine(0, 1000, listOf(word("I", 0, 300), word("want", 300, 1000)), groupId = 1),

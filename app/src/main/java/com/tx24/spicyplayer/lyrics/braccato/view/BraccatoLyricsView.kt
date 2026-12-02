@@ -124,7 +124,7 @@ fun BraccatoLyricsView(
             val parsed = ttml?.let { TtmlParser.parse(it, durationMs.toDouble()) }?.takeIf { it.lyrics.isNotEmpty() }
             val lyrics = if (parsed != null) {
                 withAppDecorations(parsed.lyrics, withTranslations, lyricsType, romanize, translationLanguage)
-            } else toBraccatoLyrics(withTranslations, lyricsType, romanize, translationLanguage)
+            } else toBraccatoLyrics(withTranslations, lyricsType, romanize, translationLanguage, durationMs.toDouble())
             lyrics to lyricsOptions(songwriters, language = parsed?.language, noLyrics = lines.isEmpty(), songKey = songKey(lines))
         }
         send { setLyrics(lyrics, songOptions) }
