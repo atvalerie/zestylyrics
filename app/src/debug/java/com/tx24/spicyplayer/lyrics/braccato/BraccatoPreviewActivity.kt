@@ -40,6 +40,8 @@ class BraccatoPreviewActivity : ComponentActivity() {
             var seekAt by remember { mutableLongStateOf(startedAt) }
             BraccatoLyricsView(
                 lines = lines,
+                ttml = null,
+                durationMs = loopMs,
                 lyricsType = LyricsType.Syllable,
                 songwriters = listOf("Sample Writer"),
                 translationLanguage = null,

@@ -122,6 +122,8 @@ fun LyricsView(
     maskBottomPx: () -> Float = { 0f },
     /** Scales the top and bottom edge fade; under 1 for a window too small for the full one. */
     maskScale: Float = 1f,
+    /** False leaves the top edge unfaded. */
+    fadeTop: Boolean = true,
     translation: TranslationPresentation? = null,
     romanizationMode: RomanizationMode = RomanizationMode.Replace,
 ) {
@@ -621,7 +623,7 @@ fun LyricsView(
         // The sole renderer mask: transparent through 16dp, ramping to opaque at 64dp, with a
         // symmetric bottom edge. Pinned credits lift the bottom edge above them: the lyrics fade
         // out over the 48dp just above.
-        val maskStops = lyricsMaskStops(canvasHeight, density.density * maskScale)
+        val maskStops = lyricsMaskStops(canvasHeight, density.density * maskScale, fadeTop)
         val fadeBrush = remember(maskStops) { maskBrush(maskStops) }
         val pinnedFadePx = PINNED_FADE_DP * density.density
 

@@ -27,8 +27,10 @@ import coil.imageLoader
 import coil.request.ImageRequest
 import com.tx24.spicyplayer.lyrics.TimedLine
 import com.tx24.spicyplayer.lyrics.braccato.BraccatoOptions
+import com.tx24.spicyplayer.lyrics.braccato.core.TtmlParser
 import com.tx24.spicyplayer.lyrics.braccato.core.lyricsOptions
 import com.tx24.spicyplayer.lyrics.braccato.core.toBraccatoLyrics
+import com.tx24.spicyplayer.lyrics.braccato.core.withAppDecorations
 import com.tx24.spicyplayer.lyrics.braccato.gpu.BraccatoSurface
 import com.tx24.spicyplayer.lyrics.braccato.layout.FontStore
 import com.tx24.spicyplayer.lyrics.braccato.rics.compileTheme
@@ -43,6 +45,8 @@ import kotlinx.coroutines.withContext
 @Composable
 fun BraccatoLyricsView(
     lines: List<TimedLine>,
+    ttml: String?,
+    durationMs: Long,
     lyricsType: LyricsType,
     songwriters: List<String>,
     translationLanguage: String?,
@@ -57,6 +61,10 @@ fun BraccatoLyricsView(
     focusLiftPx: Float,
     activeLineTopPx: Float?,
     modifier: Modifier = Modifier,
+    /** Scales the top and bottom edge fade; under 1 for a window too small for the full one. */
+    maskScale: Float = 1f,
+    /** False leaves the top edge unfaded. */
+    fadeTop: Boolean = true,
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current.density
@@ -108,13 +116,16 @@ fun BraccatoLyricsView(
         send { setFonts(fonts) }
     }
 
-    LaunchedEffect(lines, lyricsType, romanize, translations, translationLanguage, songwriters) {
+    LaunchedEffect(lines, ttml, durationMs, lyricsType, romanize, translations, translationLanguage, songwriters) {
         val (lyrics, songOptions) = withContext(Dispatchers.Default) {
             val withTranslations = if (translations == null) lines else lines.mapIndexed { i, line ->
                 translations.getOrNull(i)?.takeIf { it.isNotBlank() }?.let { line.copy(translation = it) } ?: line
             }
-            toBraccatoLyrics(withTranslations, lyricsType, romanize, translationLanguage) to
-                lyricsOptions(songwriters, noLyrics = lines.isEmpty(), songKey = songKey(lines))
+            val parsed = ttml?.let { TtmlParser.parse(it, durationMs.toDouble()) }?.takeIf { it.lyrics.isNotEmpty() }
+            val lyrics = if (parsed != null) {
+                withAppDecorations(parsed.lyrics, withTranslations, lyricsType, romanize, translationLanguage)
+            } else toBraccatoLyrics(withTranslations, lyricsType, romanize, translationLanguage)
+            lyrics to lyricsOptions(songwriters, language = parsed?.language, noLyrics = lines.isEmpty(), songKey = songKey(lines))
         }
         send { setLyrics(lyrics, songOptions) }
     }
@@ -153,8 +164,8 @@ fun BraccatoLyricsView(
             val lyricSp = LyricsLayoutMetrics.baseFontSizeSp(lyricsType, widthPx / density) * fontSizeScale
             send { setRootFontPx(lyricSp / 3f) }
         }
-        LaunchedEffect(heightPx, density) {
-            val stops = lyricsMaskStops(heightPx, density)
+        LaunchedEffect(heightPx, density, maskScale, fadeTop) {
+            val stops = lyricsMaskStops(heightPx, density * maskScale, fadeTop)
             val fade = floatArrayOf(stops.outerTop, stops.innerTop, stops.innerBottom, stops.outerBottom)
             send { setEdgeFade(fade) }
         }

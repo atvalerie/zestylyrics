@@ -4,6 +4,7 @@ import com.tx24.spicyplayer.lyrics.TimedLine
 import com.tx24.spicyplayer.lyrics.TimedWord
 import com.tx24.spicyplayer.lyrics.spicy.models.LineRole
 import com.tx24.spicyplayer.lyrics.spicy.models.LyricsType
+import kotlin.math.abs
 
 /** Options for [buildSong] from the app's lyrics metadata. */
 fun lyricsOptions(
@@ -19,9 +20,10 @@ fun lyricsOptions(
 )
 
 /**
- * The app's lines as [Lyric]s. Word-synced lines get one part per word; line-synced, untimed and
- * static lines get only their text, so the song staggers their words. Background lines join the
- * lead line of their group as background parts, and interludes become instrumental lyrics.
+ * The app's lines as [Lyric]s, for lyrics that have no TTML. Word-synced lines get one part per
+ * word; line-synced, untimed and static lines get only their text, so the song staggers their
+ * words. Background lines join the lead line of their group in brackets, and interludes become
+ * instrumental lyrics.
  */
 fun toBraccatoLyrics(
     lines: List<TimedLine>,
@@ -29,21 +31,10 @@ fun toBraccatoLyrics(
     romanize: Boolean,
     translationLanguage: String?,
 ): List<Lyric> {
-    val leadOfGroup = HashMap<Int, Int>()
-    for ((index, line) in lines.withIndex()) {
-        val group = line.groupId ?: continue
-        if (line.role == LineRole.LEAD && group !in leadOfGroup) leadOfGroup[group] = index
-    }
-    val backgroundsOf = HashMap<Int, MutableList<TimedLine>>()
-    val folded = HashSet<Int>()
-    for ((index, line) in lines.withIndex()) {
-        if (line.role != LineRole.BACKGROUND) continue
-        val lead = line.groupId?.let(leadOfGroup::get) ?: continue
-        backgroundsOf.getOrPut(lead) { mutableListOf() } += line
-        folded += index
-    }
+    val backgroundsOf = backgroundsByLead(lines)
+    val folded = backgroundsOf.values.flatten().toSet()
     val language = translationLanguage.orEmpty()
-    return lines.withIndex().filter { it.index !in folded }.map { (index, line) ->
+    return lines.withIndex().filter { it.value !in folded }.map { (index, line) ->
         when (line.role) {
             LineRole.INTERLUDE -> Lyric(
                 startTimeMs = if (type == LyricsType.Static) 0.0 else line.startMs.toDouble(),
@@ -57,10 +48,64 @@ fun toBraccatoLyrics(
     }
 }
 
-private fun agentOf(line: TimedLine): String? {
-    val agent = line.agent
-    return if (line.oppositeAligned && agent != "v2" && agent != "v3") "v2" else agent
+/**
+ * [parsed] (read from the TTML itself) with what the app worked out for its own [lines]: on-device
+ * and human romanizations, and the translation chosen. Lines pair up in order, or by start time
+ * when the two disagree on how many sung lines there are.
+ */
+fun withAppDecorations(
+    parsed: List<Lyric>,
+    lines: List<TimedLine>,
+    type: LyricsType,
+    romanize: Boolean,
+    translationLanguage: String?,
+): List<Lyric> {
+    val backgroundsOf = backgroundsByLead(lines)
+    val leads = lines.indices.filter { lines[it].role == LineRole.LEAD && !lines[it].untimed }
+    val sungCount = parsed.count { !it.isInstrumental }
+    val language = translationLanguage.orEmpty()
+    var next = 0
+    return parsed.map { lyric ->
+        if (lyric.isInstrumental) return@map lyric
+        val leadIndex = if (leads.size == sungCount) leads[next++] else leads
+            .minByOrNull { abs(lines[it].startMs - lyric.startTimeMs) }
+            ?.takeIf { abs(lines[it].startMs - lyric.startTimeMs) <= MATCH_MS }
+        val undecorated = if (romanize) lyric else lyric.copy(romanization = null, timedRomanization = null)
+        val lead = leadIndex?.let(lines::get) ?: return@map undecorated
+        val backgrounds = backgroundsOf[leadIndex].orEmpty()
+        val all = listOf(lead) + backgrounds
+        val translation = lead.translation?.takeIf { it.isNotBlank() }?.let { OldTranslation(it, language) } ?: lyric.translation
+        val romanized = romanize && all.any { line -> line.words.any { it.romanized != null } }
+        when {
+            !romanized -> undecorated.copy(translation = translation)
+            lyric.parts != null && wordSynced(lead, type) -> {
+                val roman = partsOf(lead, backgrounds, type, ::romanOf)
+                lyric.copy(translation = translation, romanization = roman.joinToString("") { it.words }, timedRomanization = roman)
+            }
+            else -> lyric.copy(translation = translation, romanization = textOf(lead, backgrounds, ::romanOf), timedRomanization = null)
+        }
+    }
 }
+
+private const val MATCH_MS = 1500.0
+
+/** Background lines by the index of their group's lead line. */
+private fun backgroundsByLead(lines: List<TimedLine>): Map<Int, List<TimedLine>> {
+    val leadOfGroup = HashMap<Int, Int>()
+    for ((index, line) in lines.withIndex()) {
+        val group = line.groupId ?: continue
+        if (line.role == LineRole.LEAD && group !in leadOfGroup) leadOfGroup[group] = index
+    }
+    val backgroundsOf = HashMap<Int, MutableList<TimedLine>>()
+    for (line in lines) {
+        if (line.role != LineRole.BACKGROUND) continue
+        val lead = line.groupId?.let(leadOfGroup::get) ?: continue
+        backgroundsOf.getOrPut(lead) { mutableListOf() } += line
+    }
+    return backgroundsOf
+}
+
+private fun agentOf(line: TimedLine): String? = line.agent?.let(TtmlParser::undeclaredSide)
 
 private fun wordSynced(line: TimedLine, type: LyricsType): Boolean =
     type == LyricsType.Syllable && !line.lineTimed && !line.untimed
@@ -107,6 +152,43 @@ private fun spacedAfter(parts: List<LyricPart>): List<LyricPart> {
     return parts.dropLast(1) + last.copy(words = last.words + " ")
 }
 
+private fun bracketed(text: String): String =
+    if (text.startsWith("(") && text.endsWith(")")) text else "($text)"
+
+/** Background parts in brackets, unless their text already is. */
+private fun bracketed(parts: List<LyricPart>): List<LyricPart> {
+    if (parts.isEmpty()) return parts
+    val text = parts.joinToString("") { it.words }.trimEnd()
+    if (text.startsWith("(") && text.endsWith(")")) return parts
+    val first = parts.first().let { it.copy(words = "(" + it.words) }
+    val out = (listOf(first) + parts.drop(1)).toMutableList()
+    val last = out.last()
+    val trimmed = last.words.trimEnd()
+    out[out.lastIndex] = last.copy(words = trimmed + ")" + last.words.substring(trimmed.length))
+    return out
+}
+
+/** The lead's text, each background line after it in brackets. */
+private fun textOf(lead: TimedLine, backgrounds: List<TimedLine>, of: (TimedWord) -> String?): String {
+    val pieces = mutableListOf(joinWords(lead.words, of))
+    for (background in backgrounds) {
+        val words = joinWords(background.words, of)
+        if (words.isNotEmpty()) pieces += bracketed(words)
+    }
+    return pieces.filter { it.isNotEmpty() }.joinToString(" ")
+}
+
+private fun partsOf(lead: TimedLine, backgrounds: List<TimedLine>, type: LyricsType, of: (TimedWord) -> String?): List<LyricPart> {
+    val leadIsBackground = lead.role == LineRole.BACKGROUND
+    var out = wordParts(lead.words, leadIsBackground, if (leadIsBackground) 0 else null, true, lead.startMs, of)
+    for ((k, background) in backgrounds.withIndex()) {
+        val next = wordParts(background.words, true, k, wordSynced(background, type), background.startMs, of)
+        if (next.isEmpty()) continue
+        out = spacedAfter(out) + bracketed(next)
+    }
+    return out
+}
+
 private fun convert(
     lead: TimedLine,
     backgrounds: List<TimedLine>,
@@ -120,39 +202,20 @@ private fun convert(
     val endMs = if (static) 0L else all.maxOf { it.endMs }
     val romanized = romanize && all.any { line -> line.words.any { it.romanized != null } }
     val translation = lead.translation?.takeIf { it.isNotBlank() }?.let { OldTranslation(it, language) }
-    val leadIsBackground = lead.role == LineRole.BACKGROUND
 
     if (static || !wordSynced(lead, type)) {
-        // Text only: background lines follow the lead's text in brackets.
-        fun text(of: (TimedWord) -> String?): String {
-            val pieces = mutableListOf(joinWords(lead.words, of))
-            for (background in backgrounds) {
-                val words = joinWords(background.words, of)
-                if (words.isNotEmpty()) pieces += "($words)"
-            }
-            return pieces.filter { it.isNotEmpty() }.joinToString(" ")
-        }
         return Lyric(
             startTimeMs = startMs.toDouble(),
-            words = text { it.text },
+            words = textOf(lead, backgrounds) { it.text },
             durationMs = (endMs - startMs).toDouble(),
             agent = agentOf(lead),
             translation = translation,
-            romanization = if (romanized) text(::romanOf) else null,
+            romanization = if (romanized) textOf(lead, backgrounds, ::romanOf) else null,
         )
     }
 
-    fun parts(of: (TimedWord) -> String?): List<LyricPart> {
-        var out = wordParts(lead.words, leadIsBackground, if (leadIsBackground) 0 else null, true, lead.startMs, of)
-        for ((k, background) in backgrounds.withIndex()) {
-            val next = wordParts(background.words, true, k, wordSynced(background, type), background.startMs, of)
-            if (next.isEmpty()) continue
-            out = spacedAfter(out) + next
-        }
-        return out
-    }
-    val parts = parts { it.text }
-    val romanParts = if (romanized) parts(::romanOf) else null
+    val parts = partsOf(lead, backgrounds, type) { it.text }
+    val romanParts = if (romanized) partsOf(lead, backgrounds, type, ::romanOf) else null
     return Lyric(
         startTimeMs = startMs.toDouble(),
         words = parts.joinToString("") { it.words },

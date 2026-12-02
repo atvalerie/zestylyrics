@@ -1909,8 +1909,9 @@ private fun PipLyrics(
             onSeek = {},
             romanize = romanize,
             isPlaying = state.isPlaying,
-            // At the top: just under the window's edge fade, so the lines above scroll out of it.
+            // At the top, with no fade over it.
             activeLineTopPx = if (settings.pipLineAtTop) with(LocalDensity.current) { PIP_LINE_TOP.toPx() } else null,
+            fadeTop = !settings.pipLineAtTop,
             centredLiftPx = 0f,
             noticeBottomPx = { 0f },
             viewState = viewState,
@@ -2246,6 +2247,8 @@ private fun LyricsPanel(
     noticeActions: NoticeActions?,
     modifier: Modifier = Modifier,
     maskScale: Float = 1f,
+    /** False leaves the top edge unfaded. */
+    fadeTop: Boolean = true,
     translation: TranslationResult? = null,
     translationMode: TranslationMode = TranslationMode.UnderLine,
     romanizationMode: RomanizationMode = RomanizationMode.Replace,
@@ -2262,6 +2265,7 @@ private fun LyricsPanel(
             lyrics, currentTimeMs, onSeek, romanize, isPlaying, activeLineTopPx, centredLiftPx, noticeBottomPx,
             viewState, pinnedFooter, maskBottomPx, config, fontSizeScale, noticeActions, Modifier.fillMaxSize(),
             maskScale = maskScale,
+            fadeTop = fadeTop,
             translation = translation,
             translationMode = translationMode,
             romanizationMode = romanizationMode,
@@ -2308,6 +2312,7 @@ private fun LyricsPanelContent(
     noticeActions: NoticeActions?,
     modifier: Modifier = Modifier,
     maskScale: Float = 1f,
+    fadeTop: Boolean = true,
     translation: TranslationResult? = null,
     translationMode: TranslationMode = TranslationMode.UnderLine,
     romanizationMode: RomanizationMode = RomanizationMode.Replace,
@@ -2324,6 +2329,8 @@ private fun LyricsPanelContent(
             if (braccato != null) {
                 BraccatoLyricsView(
                     lines = lyrics.lines,
+                    ttml = lyrics.ttml,
+                    durationMs = lyrics.durationMs,
                     lyricsType = lyrics.lyricsType,
                     songwriters = lyrics.songwriters,
                     translationLanguage = lyrics.translationLanguage,
@@ -2338,6 +2345,8 @@ private fun LyricsPanelContent(
                     focusLiftPx = centredLiftPx,
                     activeLineTopPx = activeLineTopPx,
                     modifier = modifier,
+                    maskScale = maskScale,
+                    fadeTop = fadeTop,
                 )
                 return
             }
@@ -2392,6 +2401,7 @@ private fun LyricsPanelContent(
                 pinnedFooter = pinnedFooter,
                 maskBottomPx = maskBottomPx,
                 maskScale = maskScale,
+                fadeTop = fadeTop,
                 footer = remember(lyrics, translation, textCredits, romanizationCredit) {
                     LyricsFooter(
                         songwriters = lyrics.songwriters,

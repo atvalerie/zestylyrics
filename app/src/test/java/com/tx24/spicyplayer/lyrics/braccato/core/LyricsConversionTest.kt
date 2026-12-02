@@ -79,7 +79,7 @@ class LyricsConversionTest {
         val lyrics = toBraccatoLyrics(lines, LyricsType.Syllable, false, null)
         assertEquals(2, lyrics.size)
         val lead = lyrics[0]
-        assertEquals(listOf("I ", "want ", "ooh ", "yeah"), lead.parts!!.map { it.words })
+        assertEquals(listOf("I ", "want ", "(ooh) ", "(yeah)"), lead.parts!!.map { it.words })
         assertEquals(listOf(false, false, true, true), lead.parts.map { it.isBackground })
         assertEquals(listOf(null, null, 0, 1), lead.parts.map { it.backgroundGroup })
         assertEquals(1600.0, lead.durationMs, 0.0)
@@ -91,7 +91,7 @@ class LyricsConversionTest {
             listOf(RowKind.Main, RowKind.Background(0), RowKind.Background(1)),
             line.rows.map { it.kind },
         )
-        assertEquals(listOf("I want", "ooh", "yeah"), line.rows.map { it.text })
+        assertEquals(listOf("I want", "(ooh)", "(yeah)"), line.rows.map { it.text })
     }
 
     @Test
@@ -106,14 +106,38 @@ class LyricsConversionTest {
     }
 
     @Test
-    fun `opposite aligned lines take the second agent`() {
-        val lines = listOf(
-            TimedLine(0, 1000, listOf(word("a", 0, 1000)), agent = "v1", oppositeAligned = true),
-            TimedLine(1000, 2000, listOf(word("b", 1000, 2000)), agent = "v3", oppositeAligned = true),
-            TimedLine(2000, 3000, listOf(word("c", 2000, 3000)), agent = "v1"),
-            TimedLine(3000, 4000, listOf(word("d", 3000, 4000)), oppositeAligned = true),
+    fun `agents sing from the side their number gives`() {
+        val agents = listOf("v1", "v2", "v3", "v4", "v1000", "v2000", null)
+        val lines = agents.mapIndexed { i, agent ->
+            TimedLine(i * 1000L, i * 1000L + 1000, listOf(word("a", i * 1000L, i * 1000L + 1000)), agent = agent, oppositeAligned = true)
+        }
+        assertEquals(
+            listOf("v1", "v2", "v1", "v2", "v1000", "v1000", null),
+            toBraccatoLyrics(lines, LyricsType.Syllable, false, null).map { it.agent },
         )
-        assertEquals(listOf("v2", "v3", "v1", "v2"), toBraccatoLyrics(lines, LyricsType.Syllable, false, null).map { it.agent })
+    }
+
+    @Test
+    fun `app romanization and translation decorate parsed lines`() {
+        val parsed = listOf(
+            Lyric(0.0, "夜が (oh)", 1000.0, parts = listOf(
+                LyricPart(0.0, "夜", 300.0), LyricPart(300.0, "が", 200.0), LyricPart(500.0, " ", 0.0),
+                LyricPart(600.0, "(oh)", 400.0, isBackground = true, backgroundGroup = 0),
+            ), agent = "v2"),
+            Lyric(1000.0, durationMs = 6000.0, isInstrumental = true),
+        )
+        val lines = listOf(
+            TimedLine(0, 1000, listOf(word("夜", 0, 300, romanized = "yoru"), word("が", 300, 500, attached = true, romanized = "ga")),
+                groupId = 1, translation = "the night"),
+            TimedLine(600, 1000, listOf(word("oh", 600, 1000, romanized = "oh")), role = LineRole.BACKGROUND, groupId = 1),
+        )
+        val decorated = withAppDecorations(parsed, lines, LyricsType.Syllable, romanize = true, translationLanguage = "en")
+        assertEquals(parsed[0].parts, decorated[0].parts)
+        assertEquals("v2", decorated[0].agent)
+        assertEquals(listOf("yoru", "ga ", "(oh)"), decorated[0].timedRomanization!!.map { it.words })
+        assertEquals(OldTranslation("the night", "en"), decorated[0].translation)
+        assertTrue(decorated[1].isInstrumental)
+        assertNull(withAppDecorations(parsed, lines, LyricsType.Syllable, false, null)[0].romanization)
     }
 
     @Test

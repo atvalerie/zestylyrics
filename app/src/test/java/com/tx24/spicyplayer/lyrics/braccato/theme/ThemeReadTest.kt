@@ -70,6 +70,16 @@ class ThemeReadTest {
     }
 
     @Test
+    fun `compiled impatient keeps its scroll timings`() {
+        val css = com.tx24.spicyplayer.lyrics.braccato.rics.compileTheme(impatient())
+        val (theme, _) = read(BraccatoOptions(themeCss = css).stylesheet())
+        assertEquals(0.2f, theme.scrollOffsetS, 1e-6f)
+        val easing = Easing.Bezier(0.594f, 0.251f, 0.23f, 1.004f)
+        assertEquals(easing, theme.scrollEasing)
+        assertAllScroll(theme.lineScroll, 400.0, easing)
+    }
+
+    @Test
     fun `impatient theme on a synced container keeps only its root values`() {
         val (theme, _) = read(impatient(), sync = "synced")
         assertTrue(theme.animateWobble)

@@ -95,6 +95,8 @@ object RemoteLyricsAdapter {
                 .map { decodeEntities(it).trim() }.filter(String::isNotBlank).distinct(),
             sourceRomanized = unromanized.any { line -> line.words.any { it.romanized != null } },
             translationLanguage = parsedTtml?.translationLanguage,
+            ttml = payload.ttmlLyrics.takeIf { ttmlLines != null },
+            durationMs = durationMs,
             lyricsType = when (selection.quality) {
                 RemoteLyricsQuality.WORD_SYNCED -> LyricsType.Syllable
                 RemoteLyricsQuality.LINE_SYNCED -> LyricsType.Line

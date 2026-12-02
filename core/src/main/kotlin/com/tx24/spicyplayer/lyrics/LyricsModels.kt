@@ -40,6 +40,10 @@ sealed interface LyricsState {
         val sourceRomanized: Boolean = false,
         /** The language of the lines' own translations ([TimedLine.translation]), when the source says. */
         val translationLanguage: String? = null,
+        /** The TTML [lines] were read from, for renderers that read it themselves. */
+        val ttml: String? = null,
+        /** The song's length the lines were laid out for. */
+        val durationMs: Long = 0L,
     ) : LyricsState
     /**
      * A notice in place of lyrics. [kind] gives its headline and explanation; [detail] says which

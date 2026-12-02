@@ -7,13 +7,14 @@ internal data class LyricsMaskStops(
     val outerBottom: Float,
 )
 
-internal fun lyricsMaskStops(heightPx: Float, density: Float): LyricsMaskStops {
+/** [fadeTop] false leaves the top edge unfaded. */
+internal fun lyricsMaskStops(heightPx: Float, density: Float, fadeTop: Boolean = true): LyricsMaskStops {
     if (heightPx <= 0f) return LyricsMaskStops(0f, 0f, 1f, 1f)
     val outerPx = (16f * density).coerceAtMost(heightPx / 2f)
     val innerPx = (64f * density).coerceAtMost(heightPx / 2f)
     return LyricsMaskStops(
-        outerTop = outerPx / heightPx,
-        innerTop = innerPx / heightPx,
+        outerTop = if (fadeTop) outerPx / heightPx else 0f,
+        innerTop = if (fadeTop) innerPx / heightPx else 0f,
         innerBottom = 1f - innerPx / heightPx,
         outerBottom = 1f - outerPx / heightPx,
     )
