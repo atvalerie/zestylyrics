@@ -13,9 +13,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.input.pointer.pointerInput
@@ -34,8 +38,13 @@ import com.tx24.spicyplayer.lyrics.braccato.core.withAppDecorations
 import com.tx24.spicyplayer.lyrics.braccato.gpu.BraccatoSurface
 import com.tx24.spicyplayer.lyrics.braccato.layout.FontStore
 import com.tx24.spicyplayer.lyrics.braccato.rics.compileTheme
+import com.tx24.spicyplayer.lyrics.spicy.canvas.ActiveLineDirection
 import com.tx24.spicyplayer.lyrics.spicy.canvas.LyricsLayoutMetrics
+import com.tx24.spicyplayer.lyrics.spicy.canvas.LyricsViewState
+import com.tx24.spicyplayer.lyrics.spicy.canvas.PinnedFooterMode
 import com.tx24.spicyplayer.lyrics.spicy.canvas.lyricsMaskStops
+import com.tx24.spicyplayer.lyrics.spicy.models.FooterLine
+import com.tx24.spicyplayer.lyrics.spicy.models.LyricsFooter
 import com.tx24.spicyplayer.lyrics.spicy.models.LyricsType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -65,15 +74,25 @@ fun BraccatoLyricsView(
     maskScale: Float = 1f,
     /** False leaves the top edge unfaded. */
     fadeTop: Boolean = true,
+    /** Shares which way the sung line lies once scrolled away, and takes the button back to it. */
+    viewState: LyricsViewState? = null,
+    /** How long after a reader's last scroll the lyrics follow the song again; null waits for the button. */
+    resumeAfterMs: Double? = USER_SCROLL_PAUSE_MS,
+    /** Where the lyrics come from and who synced them, shown under them; the writers are the renderer's own. */
+    footer: LyricsFooter? = null,
+    /** The credits the screen pins in place, left out here. */
+    pinnedFooter: PinnedFooterMode = PinnedFooterMode.Off,
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current.density
     val onSeekUpdated by rememberUpdatedState(onSeek)
+    val viewStateUpdated by rememberUpdatedState(viewState)
     val timeUpdated by rememberUpdatedState(currentTimeMs)
     val playingUpdated by rememberUpdatedState(isPlaying)
     val visibleUpdated by rememberUpdatedState(visible)
 
     val surface = remember { BraccatoSurface(context) }
+    val contentEnd = remember { mutableFloatStateOf(Float.NaN) }
     // Made on the render thread, where it lives: reading the stylesheets is too slow for the main thread.
     val holder = remember {
         val holder = arrayOfNulls<BraccatoRenderer>(1)
@@ -82,6 +101,16 @@ fun BraccatoLyricsView(
             val renderer = BraccatoRenderer(context, density)
             renderer.requestFrame = surface::requestFrame
             renderer.onSeek = { ms -> main.post { onSeekUpdated(ms) } }
+            renderer.onActiveLineSide = { side ->
+                main.post {
+                    viewStateUpdated?.activeLineDirection = when {
+                        side < 0 -> ActiveLineDirection.Above
+                        side > 0 -> ActiveLineDirection.Below
+                        else -> null
+                    }
+                }
+            }
+            renderer.onContentEnd = { y -> main.post { contentEnd.floatValue = y } }
             renderer.onImageWanted = { url ->
                 main.post { loadImage(context, url) { bitmap -> surface.post { renderer.imageLoaded(url, bitmap) } } }
             }
@@ -94,7 +123,18 @@ fun BraccatoLyricsView(
         onDispose {
             surface.post { holder[0]?.destroy() }
             surface.release()
+            viewStateUpdated?.activeLineDirection = null
         }
+    }
+    if (viewState != null) {
+        SideEffect {
+            viewState.shownFooter = footer
+            viewState.footerAlignEnd = false
+        }
+        DisposableEffect(viewState) { onDispose { viewState.shownFooter = null } }
+    }
+    val footerLines = remember(footer, pinnedFooter) {
+        footer?.lines().orEmpty().filterNot { it.kind == FooterLine.Kind.WRITERS || pinnedFooter.pins(it.kind) }
     }
 
     fun send(block: BraccatoRenderer.() -> Unit) {
@@ -102,14 +142,25 @@ fun BraccatoLyricsView(
         surface.requestFrame()
     }
 
+    LaunchedEffect(resumeAfterMs) { send { setResumeAfter(resumeAfterMs) } }
+    val scrollRequests = viewState?.scrollToActiveRequests ?: 0
+    var handledRequests by remember { mutableIntStateOf(scrollRequests) }
+    LaunchedEffect(scrollRequests) {
+        if (scrollRequests == handledRequests) return@LaunchedEffect
+        handledRequests = scrollRequests
+        send { resumeAutoscroll() }
+    }
+
     // Themes are written in RICS; what it compiles to is the stylesheet.
     val compiledCss by produceState<String?>(null, options.themeCss) {
         value = withContext(Dispatchers.Default) { compileTheme(options.themeCss) }
     }
-    LaunchedEffect(options, compiledCss) {
+    val themeOptions = options.copy(font = null)
+    LaunchedEffect(themeOptions, compiledCss) {
         val css = compiledCss ?: return@LaunchedEffect
-        send { setTheme(options.copy(themeCss = css)) }
+        send { setTheme(themeOptions.copy(themeCss = css)) }
     }
+    LaunchedEffect(options.font) { send { setUserFont(options.font) } }
     LaunchedEffect(compiledCss) {
         val css = compiledCss ?: return@LaunchedEffect
         val fonts = FontStore.get(context).load(css)
@@ -164,8 +215,8 @@ fun BraccatoLyricsView(
             val lyricSp = LyricsLayoutMetrics.baseFontSizeSp(lyricsType, widthPx / density) * fontSizeScale
             send { setRootFontPx(lyricSp / 3f) }
         }
-        LaunchedEffect(heightPx, density, maskScale, fadeTop) {
-            val stops = lyricsMaskStops(heightPx, density * maskScale, fadeTop)
+        val stops = remember(heightPx, density, maskScale, fadeTop) { lyricsMaskStops(heightPx, density * maskScale, fadeTop) }
+        LaunchedEffect(stops) {
             val fade = floatArrayOf(stops.outerTop, stops.innerTop, stops.innerBottom, stops.outerBottom)
             send { setEdgeFade(fade) }
         }
@@ -195,6 +246,7 @@ fun BraccatoLyricsView(
                     }
                 },
         )
+        BraccatoFooter(footerLines, contentEnd, SIDE_EDGE, stops) { line -> viewStateUpdated?.requestProfile(line) }
     }
 }
 

@@ -9,11 +9,12 @@ import kotlin.math.roundToLong
 data class ParsedTtml(val lyrics: List<Lyric>, val isWordSynced: Boolean, val language: String?)
 
 /**
- * Reads TTML into [Lyric]s. Background spans keep their text as written, brackets included, and
- * the text between spans becomes untimed parts, so spacing stays as the document has it.
+ * Reads TTML into [Lyric]s. Background spans keep their text as written, in brackets if the text
+ * has none, and the text between spans becomes untimed parts, so spacing stays as the document has it.
  *
  * Agents: a person or character whose id ends in an odd number sings on the left, an even one on
- * the right; ids 1000 and 2000 and every other agent type are centred.
+ * the right; ids 1000 and 2000 and every other agent type are centred. A line with no agent that
+ * says `spicy:oppositeAligned="true"` sings on the right.
  */
 object TtmlParser {
     const val INSTRUMENTAL_GAP_MS = 5000.0
@@ -40,6 +41,7 @@ object TtmlParser {
             val read = readParts(p.children, beginMs)
             if (read.wordSynced) wordSynced = true
             val agent = p["agent"]?.let { raw -> agents[raw] ?: undeclaredSide(raw) }
+                ?: RIGHT.takeIf { p["oppositeAligned"] == "true" }
             p["key"]?.let { key -> idsByKey.getOrPut(key) { mutableListOf() } += lines.size }
             lines += Line(beginMs, endMs - beginMs, read.text, read.parts, agent)
         }
@@ -214,6 +216,7 @@ object TtmlParser {
             }
             val group = if (background) backgroundGroups else null
             val before = parts.size
+            val textBefore = text.length
             for (sub in local) {
                 when {
                     sub is Text && sub.value.isNotEmpty() -> {
@@ -245,9 +248,37 @@ object TtmlParser {
                     }
                 }
             }
-            if (background && parts.size > before) backgroundGroups++
+            if (background && parts.size > before) {
+                bracket(text, textBefore, parts, before)
+                backgroundGroups++
+            }
         }
         return PartsRead(if (wordSynced) parts else emptyList(), text.toString(), wordSynced)
+    }
+
+    /**
+     * Wraps the background group that starts at [textFrom] in [text] and [partsFrom] in [parts] in
+     * brackets, unless it already is.
+     */
+    private fun bracket(text: StringBuilder, textFrom: Int, parts: MutableList<LyricPart>, partsFrom: Int) {
+        val group = text.substring(textFrom)
+        val trimmed = group.trim()
+        if (trimmed.isEmpty() || (trimmed.startsWith("(") && trimmed.endsWith(")"))) return
+        val open = textFrom + group.indexOfFirst { !it.isWhitespace() }
+        val close = textFrom + group.indexOfLast { !it.isWhitespace() } + 1
+        text.insert(close, ')')
+        text.insert(open, '(')
+        val first = (partsFrom until parts.size).first { parts[it].words.isNotBlank() }
+        val last = (partsFrom until parts.size).last { parts[it].words.isNotBlank() }
+        fun edit(index: Int, change: (String) -> String) { parts[index] = parts[index].copy(words = change(parts[index].words)) }
+        edit(first) { words ->
+            val at = words.indexOfFirst { !it.isWhitespace() }
+            words.substring(0, at) + "(" + words.substring(at)
+        }
+        edit(last) { words ->
+            val at = words.indexOfLast { !it.isWhitespace() } + 1
+            words.substring(0, at) + ")" + words.substring(at)
+        }
     }
 
     /** A span's whole text, including spans nested inside it. */

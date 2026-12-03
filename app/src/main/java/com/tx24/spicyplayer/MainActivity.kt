@@ -111,6 +111,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import com.tx24.spicyplayer.lyrics.spicy.RenderConfig
+import com.tx24.spicyplayer.lyrics.braccato.BraccatoFont
 import com.tx24.spicyplayer.lyrics.braccato.BraccatoOptions
 import com.tx24.spicyplayer.lyrics.braccato.LetterWaveOverride
 import com.tx24.spicyplayer.lyrics.braccato.gpu.GlesSupport
@@ -367,6 +368,9 @@ class LyricsActivity : ComponentActivity() {
             val settings = remember { AppSettings(getSharedPreferences("ui", Context.MODE_PRIVATE)) }
             // A change in Settings shows or hides the bars at once.
             LaunchedEffect(settings.systemBars) { applySystemBars(settings.systemBars) }
+            LaunchedEffect(settings.playerSeekResync, settings.playerSeekResyncOffsetMs) {
+                playbackViewModel.playerSeekResyncOffsetMs = settings.playerSeekResyncOffsetMs.toLong().takeIf { settings.playerSeekResync }
+            }
             LaunchedEffect(settings.pipShape, settings.pipCustomRatio) {
                 // Dragging the custom shape's slider changes it many times a second; only the shape
                 // it settles on goes to the system, which refuses changes that come too often.
@@ -577,6 +581,13 @@ private fun LyricsApp(
     }
     SideEffect {
         LyricsLayoutCalculator.setFont(fontFamily, if (fontFamily == null) "" else "$lyricsFont:$customFontFile")
+    }
+    val braccatoFont = remember(lyricsFont, customFontFile) {
+        when (lyricsFont) {
+            LyricsFont.Default -> null
+            LyricsFont.System -> BraccatoFont.System
+            LyricsFont.Custom -> LyricsFontFile.file(context, customFontFile)?.let { BraccatoFont.File(it.path) }
+        }
     }
     // Shared with the lyrics: the scroll-to-active button and the pinned credits.
     val lyricsViewState = remember { LyricsViewState() }
@@ -801,6 +812,7 @@ private fun LyricsApp(
             staticSongMs = if (settings.staticAutoScroll != StaticAutoScroll.Off) state.durationMs else 0L,
             staticPace = viewModel::staticPace,
             bloomEarly = inPip,
+            resumeAfterMs = settings.braccatoResumeAfterS.takeIf { it > 0 }?.times(1_000L),
         ),
         braccato = if (settings.rendererStyle == RendererStyle.Braccato && GlesSupport.gles3(context)) {
             BraccatoOptions(
@@ -812,6 +824,7 @@ private fun LyricsApp(
                 swipe = settings.braccatoSwipe,
                 fade = settings.braccatoFade,
                 lineBlur = settings.distanceBlur && !lowPerformance,
+                font = braccatoFont,
             )
         } else null,
     )
@@ -2347,6 +2360,18 @@ private fun LyricsPanelContent(
                     modifier = modifier,
                     maskScale = maskScale,
                     fadeTop = fadeTop,
+                    viewState = viewState,
+                    resumeAfterMs = config.scroll.resumeAfterMs?.toDouble(),
+                    footer = remember(lyrics, translation, textCredits, romanizationCredit) {
+                        LyricsFooter(
+                            translationCredit = translation?.credit()?.takeIf { textCredits },
+                            romanizationCredit = romanizationCredit,
+                            provenance = LyricsProvenance(lyrics.source ?: lyrics.provider),
+                            maker = lyrics.maker?.let { LyricsCredit(it.username, it.profileUrl, it.avatarUrl) },
+                            uploader = lyrics.uploader?.let { LyricsCredit(it.username, it.profileUrl, it.avatarUrl) },
+                        )
+                    },
+                    pinnedFooter = pinnedFooter,
                 )
                 return
             }

@@ -7,15 +7,17 @@ import android.os.Build
 import android.text.TextPaint
 import androidx.core.content.res.ResourcesCompat
 import com.tx24.spicyplayer.R
+import com.tx24.spicyplayer.lyrics.braccato.BraccatoFont
 import com.tx24.spicyplayer.lyrics.spicy.canvas.LyricScriptFont
 import com.tx24.spicyplayer.lyrics.spicy.canvas.ScriptFontSelector
+import com.tx24.spicyplayer.ui.settings.LyricsFontFile
 import java.io.File
 import java.util.Locale
 
 /**
- * Fonts by family: the first family in the list that is downloaded (see [FontStore]) or generic
- * serif or monospace, else the app's lyrics font. Arabic-script and Georgian text get their own
- * variable faces.
+ * Fonts by family: the reader's own font if they picked one, else the first family in the list
+ * that is downloaded (see [FontStore]) or generic serif or monospace, else the app's lyrics font.
+ * Arabic-script and Georgian text get their own variable faces.
  */
 class AndroidFonts(context: Context) : Fonts {
     private val app = context.applicationContext
@@ -42,6 +44,40 @@ class AndroidFonts(context: Context) : Fonts {
         metricsCache.clear()
         advances.clear()
         return true
+    }
+
+    /** The reader's font, drawn in place of every family the theme names; null for the theme's. */
+    private var userFont: BraccatoFont? = null
+    private var userFace: Typeface? = null
+    private var userFaceVariable = false
+
+    /** Returns whether anything changed. */
+    fun setUserFont(font: BraccatoFont?): Boolean {
+        if (font == userFont) return false
+        userFont = font
+        userFace = when (font) {
+            null -> null
+            BraccatoFont.System -> Typeface.DEFAULT
+            is BraccatoFont.File -> File(font.path).let { file ->
+                userFaceVariable = LyricsFontFile.isVariable(file)
+                runCatching { Typeface.createFromFile(file) }.getOrNull()
+            }
+        }
+        metricsCache.clear()
+        advances.clear()
+        return true
+    }
+
+    /** The reader's face at [weight]: a variable file by its axis, anything else bolded by the system. */
+    private fun userFace(weight: Int, italic: Boolean): Pair<Typeface, Boolean>? {
+        val face = userFace ?: return null
+        if (userFaceVariable) return face to true
+        val styled = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            Typeface.create(face, weight.coerceIn(1, 1000), italic)
+        } else {
+            Typeface.create(face, if (weight >= 600) Typeface.BOLD else Typeface.NORMAL)
+        }
+        return styled to false
     }
 
     private sealed interface Pick {
@@ -103,7 +139,11 @@ class AndroidFonts(context: Context) : Fonts {
         val face: Typeface = when (script) {
             LyricScriptFont.VAZIRMATN -> face(R.font.vazirmatn_variable).also { variable = true }
             LyricScriptFont.NOTO_SANS_GEORGIAN -> face(R.font.noto_sans_georgian_variable).also { variable = true }
-            LyricScriptFont.DEFAULT -> when (val pick = pick(font.families, font.weight, font.italic)) {
+            LyricScriptFont.DEFAULT -> userFace(font.weight, font.italic)?.let { (face, isVariable) ->
+                variable = isVariable
+                styled = !isVariable
+                face
+            } ?: when (val pick = pick(font.families, font.weight, font.italic)) {
                 is Pick.File -> fileFace(pick.font.file)?.also {
                     variable = pick.font.weights.first != pick.font.weights.last
                     styled = pick.font.italic == font.italic

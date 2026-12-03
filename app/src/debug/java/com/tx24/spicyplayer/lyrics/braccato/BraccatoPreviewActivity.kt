@@ -17,6 +17,9 @@ import com.tx24.spicyplayer.lyrics.TimedWord
 import com.tx24.spicyplayer.lyrics.braccato.core.TtmlParser
 import com.tx24.spicyplayer.lyrics.braccato.view.BraccatoLyricsView
 import com.tx24.spicyplayer.lyrics.spicy.models.LineRole
+import com.tx24.spicyplayer.lyrics.spicy.models.LyricsCredit
+import com.tx24.spicyplayer.lyrics.spicy.models.LyricsFooter
+import com.tx24.spicyplayer.lyrics.spicy.models.LyricsProvenance
 import com.tx24.spicyplayer.lyrics.spicy.models.LyricsType
 
 /**
@@ -72,10 +75,16 @@ class BraccatoPreviewActivity : ComponentActivity() {
                 focusLiftPx = 0f,
                 activeLineTopPx = null,
                 modifier = Modifier.fillMaxSize().background(Color(0xFF1B1530)),
+                footer = SAMPLE_FOOTER,
             )
         }
     }
 }
+
+private val SAMPLE_FOOTER = LyricsFooter(
+    provenance = LyricsProvenance("Unison"),
+    uploader = LyricsCredit("runner_66", avatarUrl = "https://cdn.betterlyrics.org/avatars/sudo-apt-install-opsec.webp"),
+)
 
 private val SAMPLE = listOf(
     "Paper lanterns drifting over quiet water",

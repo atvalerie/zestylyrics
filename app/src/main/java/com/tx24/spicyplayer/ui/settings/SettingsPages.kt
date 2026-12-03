@@ -191,6 +191,7 @@ import com.tx24.spicyplayer.playback.ExternalPlaybackViewModel
 import com.tx24.spicyplayer.playback.LOCAL_SOURCE
 import com.tx24.spicyplayer.playback.UPLOADED_SOURCE
 import com.tx24.spicyplayer.playback.PlayerUiState
+import com.tx24.spicyplayer.playback.PlayerSeek
 import com.tx24.spicyplayer.ui.components.DISABLED_ALPHA
 import com.tx24.spicyplayer.ui.components.DescriptionStyle
 import com.tx24.spicyplayer.ui.components.RowLabel
@@ -492,7 +493,7 @@ private fun LyricsFontRows(settings: AppSettings) {
     }
     val pick = { picker.launch(FONT_MIME_TYPES) }
     val hasCustom = settings.customFontFile.isNotBlank()
-    SettingRow(label = "Lyrics Font", description = "Draw the lyrics in their own font, your phone's, or any font file on your phone.", icon = Icons.Rounded.FontDownload) {
+    SettingRow(label = "Lyrics Font", description = "Draw the lyrics in their own font (Braccato's theme font), your phone's, or any font file on your phone.", icon = Icons.Rounded.FontDownload) {
         SpicySelect(
             value = settings.lyricsFont.name,
             options = LyricsFont.entries.map { it.name },
@@ -522,6 +523,9 @@ private val FONT_MIME_TYPES = arrayOf(
     "application/vnd.ms-opentype", "application/octet-stream",
 )
 
+/** Braccato's resume choices in seconds; 0 waits for the button. */
+private val RESUME_AFTER_S = listOf(1, 2, 3, 5, 10, 25, 0)
+
 @Composable
 internal fun ScrollSyncContent(state: PlayerUiState, viewModel: ExternalPlaybackViewModel, settings: AppSettings) {
     SettingRow(
@@ -546,6 +550,30 @@ internal fun ScrollSyncContent(state: PlayerUiState, viewModel: ExternalPlayback
             labels = DelayKind.entries.map { it.label },
             none = "None",
             onChange = { picked -> settings.quickDelays = DelayKind.entries.filter { it.name in picked }.toSet() },
+        )
+    }
+    ToggleRow(
+        label = "Resync After Player Seeks",
+        checked = settings.playerSeekResync,
+        onCheckedChange = { settings.playerSeekResync = it },
+        description = "Seeking in the music app's own controls resyncs the lyrics, as the resync button does.",
+        icon = Icons.Rounded.Sync,
+    )
+    SettingRow(
+        label = "Resync Offset",
+        description = "Where that resync lands. A little early keeps the jump from skipping words.",
+        icon = Icons.Rounded.Timer,
+        enabled = settings.playerSeekResync,
+        stacked = true,
+    ) {
+        SpicyBipolarSlider(
+            value = settings.playerSeekResyncOffsetMs,
+            range = -1000..1000,
+            step = 10,
+            onValueChange = { settings.playerSeekResyncOffsetMs = it },
+            default = PlayerSeek.DEFAULT_OFFSET_MS,
+            unit = "ms",
+            enabled = settings.playerSeekResync,
         )
     }
     SettingsSection("Scrolling") {
@@ -580,6 +608,18 @@ internal fun ScrollSyncContent(state: PlayerUiState, viewModel: ExternalPlayback
             description = "Makes the lyrics scroll smoothly.",
             icon = Icons.Rounded.Waves,
         )
+        SettingRow(
+            label = "Resume Autoscroll",
+            description = "With Braccato, how long after you stop scrolling the lyrics follow the song again.",
+            icon = Icons.Rounded.PauseCircle,
+        ) {
+            SpicySelect(
+                value = settings.braccatoResumeAfterS.toString(),
+                options = RESUME_AFTER_S.map { it.toString() },
+                labels = RESUME_AFTER_S.map { if (it == 0) "Never" else "After $it s" },
+                onChange = { settings.braccatoResumeAfterS = it.toInt() },
+            )
+        }
     }
     MoreOptions("Seek fade-in compensation, scroll-to-active button, auto-scroll") {
         ToggleRow(

@@ -3,6 +3,7 @@ package com.tx24.spicyplayer.lyrics.braccato.view
 import android.content.Context
 import android.graphics.Bitmap
 import android.util.Log
+import com.tx24.spicyplayer.lyrics.braccato.BraccatoFont
 import com.tx24.spicyplayer.lyrics.braccato.BraccatoOptions
 import com.tx24.spicyplayer.lyrics.braccato.core.AutoScroll
 import com.tx24.spicyplayer.lyrics.braccato.core.Clock
@@ -64,7 +65,7 @@ import com.tx24.spicyplayer.lyrics.braccato.paint.Placement as LinePlacement
 /** A blur narrower than this many device pixels is not worth blurring: drawn as it is. */
 private const val MIN_BLUR_PX = 1f
 /** How far in from each side the lyric text starts, as a fraction of the view's width. */
-private const val SIDE_EDGE = 0.05f
+internal const val SIDE_EDGE = 0.05f
 /** Lines are built this far ahead of their time while playing. */
 private const val PREPARE_S = 2f
 /** Lines this many viewports away are rasterized ahead, and dropped beyond the second number. */
@@ -280,6 +281,14 @@ class BraccatoRenderer(
     var onSeek: ((timeMs: Long) -> Unit)? = null
     /** Autoscroll paused for a reader, or resumed. */
     var onScrollState: ((userScrolling: Boolean) -> Unit)? = null
+    /** Which way the line being sung lies while a reader has scrolled it out of view: -1 above, 1 below, 0 in view. */
+    var onActiveLineSide: ((side: Int) -> Unit)? = null
+    private var activeLineSide = 0
+    /** Where the last line or the credits end, CSS px from the view's top; NaN on the stage or with no lyrics. */
+    var onContentEnd: ((y: Float) -> Unit)? = null
+    private var contentEnd = Float.NaN
+    /** How long after a reader's last scroll autoscroll takes over again; null waits for [resumeAutoscroll]. */
+    private var resumeAfterMs: Double? = USER_SCROLL_PAUSE_MS
     /** The theme wants an image loaded; answer with [imageLoaded]. */
     var onImageWanted: ((url: String) -> Unit)? = null
     /** The box around the sung lines on the stage, x, y, width, height in CSS px, or null. */
@@ -364,6 +373,14 @@ class BraccatoRenderer(
     /** Downloaded font files, by the family names stylesheets ask for. Lines are measured and drawn again. */
     fun setFonts(faces: List<LoadedFont>) {
         if (!fonts.setFaces(faces)) return
+        releaseTextures()
+        needsLayout = true
+        requestFrame()
+    }
+
+    /** The reader's font over the theme's; null for the theme's. */
+    fun setUserFont(font: BraccatoFont?) {
+        if (!fonts.setUserFont(font)) return
         releaseTextures()
         needsLayout = true
         requestFrame()
@@ -617,6 +634,8 @@ class BraccatoRenderer(
         requestFrame = null
         onSeek = null
         onScrollState = null
+        onActiveLineSide = null
+        onContentEnd = null
         onImageWanted = null
         onStageArea = null
         scroll.onPauseChanged = null
@@ -842,7 +861,43 @@ class BraccatoRenderer(
     private fun updatePause() {
         val song = song
         scroll.pausable = song != null && !song.noLyrics
-        scroll.pauseMs = if (song?.sync == SyncType.None) USER_SCROLL_PAUSE_UNSYNCED_MS else USER_SCROLL_PAUSE_MS
+        scroll.pauseMs = if (song?.sync == SyncType.None) USER_SCROLL_PAUSE_UNSYNCED_MS else resumeAfterMs ?: Double.POSITIVE_INFINITY
+    }
+
+    fun setResumeAfter(ms: Double?) {
+        resumeAfterMs = ms
+        updatePause()
+    }
+
+    /** Tells the view which way the sung line lies while a reader has it out of view. */
+    private fun reportActiveLineSide(song: Song, lyric: Float, following: Boolean) {
+        val measured = measured
+        val index = if (following || stage || measured == null || song.sync == SyncType.None) {
+            -1
+        } else {
+            song.lines.indexOfLast { !it.instrumental && it.startS <= lyric && lyric < it.endS }
+                .takeIf { it >= 0 } ?: song.lines.indexOfLast { it.startS <= lyric }
+        }
+        val layout = measured?.lines?.getOrNull(index)
+        val side = when {
+            layout == null -> 0
+            layout.top + layout.height <= scroll.scrollTop -> -1
+            layout.top >= scroll.scrollTop + viewHeight -> 1
+            else -> 0
+        }
+        if (side == activeLineSide) return
+        activeLineSide = side
+        onActiveLineSide?.invoke(side)
+    }
+
+    /** Tells the view where the lyrics end on screen, so it can place what follows them. */
+    private fun reportContentEnd(song: Song) {
+        val measured = measured
+        val last = measured?.credits?.takeIf { it.height > 0f } ?: measured?.lines?.lastOrNull()
+        val y = if (stage || song.noLyrics || last == null) Float.NaN else last.top + last.height - canvasTopAt(scroll.scrollTop)
+        if (y == contentEnd || (y.isNaN() && contentEnd.isNaN())) return
+        contentEnd = y
+        onContentEnd?.invoke(y)
     }
 
     // -- Theme --------------------------------------------
@@ -1014,9 +1069,9 @@ class BraccatoRenderer(
         val measured = Layout.measure(dom, song, theme, Theme.rootFontPx(styles(), root), styles(), fonts, viewWidth)
 
         // Room above the first line and below the last so both can reach the target position: the
-        // top only as `--blyrics-padding-top`, for the stylesheet to use or not, and the bottom also
-        // inline, where no theme can take it away. The measurement is relative to the content box,
-        // which the paddings do not move.
+        // top as `--blyrics-padding-top`, which the page sheet uses and a theme may replace, and the
+        // bottom also inline, where no theme can take it away. The measurement is relative to the
+        // content box, which the paddings do not move.
         container.removeStyle("padding-top")
         styleDirty = true
         if (!stage) {
@@ -1298,8 +1353,9 @@ class BraccatoRenderer(
             }
         }
 
-        // The reader's fling, and the pause it keeps up.
-        if (scroll.tick(nowMs)) moving = true
+        // The reader's fling, and the pause it keeps up. A held drag draws every frame, not only
+        // the frames a move arrives in time for.
+        if (scroll.tick(nowMs) || scroll.dragging) moving = true
         val scrollTop = scroll.scrollTop
         if (scroll.resumeIfDue(nowMs)) autoscroll.force = true
         val following = scroll.following(nowMs)
@@ -1372,6 +1428,8 @@ class BraccatoRenderer(
 
         // The stage.
         if (stage && placeStage(song, lyric, nowMs, jumped, animating)) moving = true
+        reportActiveLineSide(song, lyric, following)
+        reportContentEnd(song)
 
         // Draw.
         val measured = measured ?: run {

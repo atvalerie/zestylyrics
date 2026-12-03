@@ -720,6 +720,13 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
     private var resyncOnNextReport = false
     /** The player that last ignored a seek it lists (Spotify Free): its resyncs go by its reports. */
     private var seekRefusedBy: String? = null
+    /**
+     * Where a resync lands, against the clock, after the player seeks by its own controls; null
+     * leaves such seeks to the clock alone.
+     */
+    var playerSeekResyncOffsetMs: Long? = null
+    private var playerSeekResyncJob: Job? = null
+    private var lastPlayerSeekResyncAt = Long.MIN_VALUE / 2
 
     private val spotifyExtras = SharedSpotify.extras(application.cacheDir)
     private val itunesYear = ItunesReleaseYear(okhttp3.OkHttpClient.Builder().counted().build())
@@ -938,6 +945,11 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
      */
     fun resync() {
         UsageStats.count(UsageCounter.RESYNC)
+        resync(offsetMs = 0L)
+    }
+
+    /** [resync], seeking [offsetMs] from where the lyrics think the player is. */
+    private fun resync(offsetMs: Long) {
         pendingCommand = null
         refresh()
         val active = controller
@@ -948,10 +960,30 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
             "resync: clock=${currentPositionMs()} bias=${clock.biasMs}" + if (bySeek) " seek" else " from reports",
         )
         if (bySeek) {
-            seekTo(currentPositionMs(), resync = true)
+            seekTo((currentPositionMs() + offsetMs).coerceAtLeast(0L), resync = true)
             return
         }
         resyncFromReports()
+    }
+
+    /** After a fresh report [driftMs] from the clock: resyncs if that was a seek in the player. */
+    private fun resyncAfterPlayerSeek(driftMs: Long, playback: PlaybackState, appCommandPending: Boolean) {
+        val offset = playerSeekResyncOffsetMs ?: return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastPlayerSeekResyncAt < PlayerSeek.COOLDOWN_MS) return
+        if (!PlayerSeek.isSeek(driftMs, playback.position, appCommandPending, now - trackChangedAt)) return
+        SyncTrace.add(now, "player seeked (drift=$driftMs): resync at $offset")
+        playerSeekResyncJob?.cancel()
+        playerSeekResyncJob = viewModelScope.launch {
+            delay(PlayerSeek.SETTLE_MS)
+            // A seek made while paused resyncs once playback carries on, if it soon does.
+            val playing = withTimeoutOrNull(PlayerSeek.WAIT_FOR_PLAY_MS) {
+                state.first { it.isPlaying }
+            } != null
+            if (!playing || pendingCommand != null) return@launch
+            lastPlayerSeekResyncAt = SystemClock.elapsedRealtime()
+            resync(offsetMs = offset)
+        }
     }
 
     private fun resyncFromReports() {
@@ -1995,7 +2027,9 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
         val resyncConfirmed = confirmed && (pendingCommand as? PendingCommand.Seek)?.resync == true
         if (confirmed && pendingCommand is PendingCommand.Seek) seekRefusedBy = null
         if (!waitingForSeek && playback != null) {
-            reconcileClock(playback, force = trackChanged || confirmed, trackChanged = trackChanged, snap = trackChanged || resyncConfirmed)
+            val appCommandPending = pendingCommand != null || trackChanged
+            val outcome = reconcileClock(playback, force = trackChanged || confirmed, trackChanged = trackChanged, snap = trackChanged || resyncConfirmed)
+            if (outcome != null) resyncAfterPlayerSeek(outcome.driftMs, playback, appCommandPending)
         }
         val spotifyId = metadata.sessionSpotifyId()
 
@@ -2411,10 +2445,16 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
 
     /**
      * [force]: take the report even if it isn't new. [snap]: move the clock to it outright rather
-     * than count it as a vote ([LyricClock]).
+     * than count it as a vote ([LyricClock]). Returns how the clock took a fresh report, or null
+     * when it took none.
      */
-    private fun reconcileClock(playback: PlaybackState, force: Boolean = false, trackChanged: Boolean = false, snap: Boolean = trackChanged) {
-        if (playback.position < 0L) return
+    private fun reconcileClock(
+        playback: PlaybackState,
+        force: Boolean = false,
+        trackChanged: Boolean = false,
+        snap: Boolean = trackChanged,
+    ): LyricClock.Outcome? {
+        if (playback.position < 0L) return null
         val playing = playback.state == PlaybackState.STATE_PLAYING
         val speed = LyricClock.playingSpeed(playing, playback.playbackSpeed)
         val relayed = controller?.playbackInfo?.playbackType == MediaController.PlaybackInfo.PLAYBACK_TYPE_REMOTE
@@ -2428,7 +2468,7 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
         ) {
             SyncTrace.add(SystemClock.elapsedRealtime(), "buffering at the end (pos=${playback.position} of $duration): clock runs on")
             endBufferingReport = report
-            return
+            return null
         }
         // The end report skipped above is the last song's, not news for the next one.
         val fresh = clock.isFresh(report) && report != endBufferingReport
@@ -2441,9 +2481,9 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
             SyncTrace.add(now, "new song, no report yet: clock at 0")
             clock.startTrack(now, speed, playing)
             awaitingTrackReport = true
-            return
+            return null
         }
-        if (!force && !fresh) return
+        if (!force && !fresh) return null
         // A pause report is judged as ever ([ClockCorrection.reportBiasMs]): it is the one most often stale.
         val resync = resyncOnNextReport && fresh && playing
         if (resync) resyncOnNextReport = false
@@ -2465,6 +2505,8 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
                 (if (snap || resync || firstOfTrack) " snap" else "") + (if (relayed) " relayed" else ""),
         )
         mutableState.value = mutableState.value.copy(clockDriftMs = outcome.driftMs)
+        // A resync's report and a new song's first one move the clock as they should, not by a seek.
+        return outcome.takeIf { fresh && !resync && !firstOfTrack }
     }
 
     fun currentPositionMs(): Long {

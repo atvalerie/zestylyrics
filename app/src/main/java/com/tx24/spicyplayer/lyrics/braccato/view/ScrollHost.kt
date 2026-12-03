@@ -51,6 +51,10 @@ class ScrollHost {
 
     val flinging: Boolean get() = flingVelocity != 0f
 
+    /** Whether a finger is dragging the lyrics: from its first move until it lifts. */
+    var dragging: Boolean = false
+        private set
+
     /** Whether autoscroll may move the view at [nowMs]. */
     fun following(nowMs: Double): Boolean = pausedUntil <= nowMs
 
@@ -72,6 +76,7 @@ class ScrollHost {
     /** The finger moved [dy] CSS px (positive down). */
     fun drag(dy: Float, nowMs: Double) {
         stopFling()
+        dragging = true
         scrollTop = clamp(scrollTop - dy)
         userScrolled(nowMs)
     }
@@ -79,6 +84,7 @@ class ScrollHost {
     /** The finger left the screen moving at [velocity] CSS px/s (positive down). */
     fun fling(velocity: Float, nowMs: Double) {
         stopFling()
+        dragging = false
         userScrolled(nowMs)
         if (abs(velocity) < FLING_MIN_VELOCITY) return
         flingVelocity = -velocity
@@ -88,6 +94,7 @@ class ScrollHost {
 
     /** The finger left the screen after a drag. */
     fun release(nowMs: Double) {
+        dragging = false
         userScrolled(nowMs)
     }
 

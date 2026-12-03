@@ -1113,10 +1113,17 @@ object BuiltInStyles {
 }
 """
 
+    /** The app's own rules as the page around the lyrics: the first line starts at the focus. */
+    val PAGE_CSS = """
+.brs-layout.blyrics-container {
+  padding-top: var(--blyrics-padding-top, 2rem);
+}
+"""
+
     private val imports = mapOf("image-highlights.css" to IMAGE_HIGHLIGHTS_CSS)
 
     private val parsed: List<Stylesheet> by lazy {
-        listOf(VARIABLES_CSS, LYRICS_CSS, STAGE_CSS, INSTRUMENTAL_CSS, RENDERER_CSS).map {
+        listOf(VARIABLES_CSS, LYRICS_CSS, STAGE_CSS, INSTRUMENTAL_CSS, RENDERER_CSS, PAGE_CSS).map {
             Stylesheet.parse(it, Origin.AUTHOR) { url -> imports[url] }
         }
     }

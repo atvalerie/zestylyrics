@@ -30,6 +30,10 @@ object LyricsFontFile {
 
     private fun dir(context: Context) = File(context.filesDir, "fonts")
 
+    /** The picked font's file, or null when there's none. */
+    fun file(context: Context, fileName: String): File? =
+        fileName.takeIf { it.isNotBlank() }?.let { File(dir(context), it) }?.takeIf { it.isFile }
+
     /** Copies the font at [uri] in, or returns null when it isn't a font Android can read. */
     suspend fun import(context: Context, uri: Uri): Imported? = withContext(Dispatchers.IO) {
         // A provider can refuse the query outright (a revoked grant, say); the copy below then fails too.
@@ -73,7 +77,7 @@ object LyricsFontFile {
     }
 
     /** Whether the font's table directory lists an `fvar` table. Collections count as static. */
-    private fun isVariable(file: File): Boolean = runCatching {
+    fun isVariable(file: File): Boolean = runCatching {
         RandomAccessFile(file, "r").use { raf ->
             if (raf.readInt() == TAG_TTCF) return false
             val tables = raf.readUnsignedShort()

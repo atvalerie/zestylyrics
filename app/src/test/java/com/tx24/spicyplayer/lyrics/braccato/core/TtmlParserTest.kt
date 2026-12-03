@@ -118,4 +118,25 @@ class TtmlParserTest {
         assertEquals("singer", TtmlParser.undeclaredSide("singer"))
         assertEquals("v1000", TtmlParser.sideOf("v3", "group"))
     }
+
+    @Test
+    fun `background vocals without brackets get them`() {
+        val ttml = """<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><body><div>
+            <p begin="1.0" end="4.0"><span begin="1.0" end="2.0">Hold</span><span ttm:role="x-bg"><span begin="2.0" end="3.0"> oh</span><span begin="3.0" end="4.0"> yeah</span></span></p>
+            <p begin="4.0" end="5.0">Line<span ttm:role="x-bg"> ooh </span></p>
+        </div></body></tt>"""
+        val (word, line) = TtmlParser.parse(ttml).lyrics
+        assertEquals("Hold (oh yeah)", word.words)
+        assertEquals(listOf("Hold", " (oh", " yeah)"), word.parts!!.map { it.words })
+        assertEquals("Line (ooh) ", line.words)
+    }
+
+    @Test
+    fun `lines without an agent take the opposite side when marked`() {
+        val ttml = """<tt xmlns="http://www.w3.org/ns/ttml" xmlns:spicy="https://spicylyrics.org/ns/ttml"><body><div>
+            <p begin="1.0" end="2.0" spicy:oppositeAligned="false">one</p>
+            <p begin="2.0" end="3.0" spicy:oppositeAligned="true">two</p>
+        </div></body></tt>"""
+        assertEquals(listOf(null, "v2"), TtmlParser.parse(ttml).lyrics.map { it.agent })
+    }
 }

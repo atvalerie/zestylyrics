@@ -3,6 +3,12 @@ package com.tx24.spicyplayer.lyrics.braccato
 /** How the user's choices override a theme's letter wave. */
 enum class LetterWaveOverride { Theme, On, Long, Off }
 
+/** A font picked over the theme's: the phone's own, or a font file at [File.path]. */
+sealed interface BraccatoFont {
+    data object System : BraccatoFont
+    data class File(val path: String) : BraccatoFont
+}
+
 /** The Braccato style's theme and the effects the user switched off on top of it. */
 data class BraccatoOptions(
     val themeCss: String = "",
@@ -14,6 +20,8 @@ data class BraccatoOptions(
     val fade: Boolean = true,
     /** Blur on lines away from the one being sung, where the theme has it. */
     val lineBlur: Boolean = true,
+    /** Null draws in the theme's fonts, Satoshi unless it names others. */
+    val font: BraccatoFont? = null,
 ) {
     /**
      * The theme with the letter wave choice added as a comment setting: after the theme to win

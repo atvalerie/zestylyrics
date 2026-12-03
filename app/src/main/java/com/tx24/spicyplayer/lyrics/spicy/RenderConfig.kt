@@ -52,6 +52,8 @@ data class ScrollConfig(
      * a line as it's sung, in place of Early Scroll's lead.
      */
     val bloomEarly: Boolean = false,
+    /** Braccato follows the song again this long after a reader's last scroll; null waits for the button. */
+    val resumeAfterMs: Long? = 2_000L,
 ) {
     companion object {
         /** Players fade audio in for about this long after a seek, swallowing a line's first syllable. */

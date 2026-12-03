@@ -44,9 +44,10 @@ class UnisonLyricsProvider @Inject constructor(
     )
 
     /**
-     * Unison's search finds the song (and who submitted it); Spicy Lyrics' store list then serves
-     * its lyrics by ISRC or YouTube video. Unison's own copy is the fallback when the store list
-     * doesn't have it yet, and the title lookup when the search finds nothing.
+     * Unison's search finds the song (and who submitted it), and Unison's own copy serves it: its
+     * TTML declares the agents, which the store list's copy loses. Spicy Lyrics' store list, by ISRC
+     * or YouTube video, is the fallback when that copy can't be had, and the title lookup when the
+     * search finds nothing.
      */
     override suspend fun fetch(request: LyricsLookupRequest): ProviderResult = try {
         search(request) ?: direct(request) ?: ProviderResult.Miss
@@ -89,16 +90,25 @@ class UnisonLyricsProvider @Inject constructor(
         }
         searchResult.second?.let { return it }
         val hit = searchResult.first ?: return null
+        val own = hit.get("id")?.asString?.let { id -> detail(id) }
+        if (own is ProviderResult.Hit) return own
         storeList(hit)?.let { lyrics ->
             return ProviderResult.Hit(lyrics.copy(attribution = attribution(hit)))
         }
-        val id = hit.get("id")?.asString ?: return null
-        val detailUrl = "$BASE/lyrics".toHttpUrl().newBuilder().addPathSegment(id).build()
-        return client.newCall(Request.Builder().url(detailUrl).get().build()).awaitResponse().use { response ->
-            if (response.code == 404) return@use null
-            if (!response.isSuccessful) return@use httpFailure(response.code)
-            val root = gson.fromJson(response.body?.string(), JsonObject::class.java)
-            root.getAsJsonObject("data")?.let(::payload)
+        return own
+    }
+
+    private suspend fun detail(id: String): ProviderResult? {
+        val url = "$BASE/lyrics".toHttpUrl().newBuilder().addPathSegment(id).build()
+        return try {
+            client.newCall(Request.Builder().url(url).get().build()).awaitResponse().use { response ->
+                if (response.code == 404) return@use null
+                if (!response.isSuccessful) return@use httpFailure(response.code)
+                val root = gson.fromJson(response.body?.string(), JsonObject::class.java)
+                root.getAsJsonObject("data")?.let(::payload)
+            }
+        } catch (error: IOException) {
+            ProviderResult.Unavailable(ProviderFailureCategory.NETWORK, error.message, retryable = true)
         }
     }
 

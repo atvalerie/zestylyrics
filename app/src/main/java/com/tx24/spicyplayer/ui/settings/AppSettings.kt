@@ -103,6 +103,12 @@ class AppSettings(private val prefs: SharedPreferences) {
     /** A merged held word's letters keep each syllable's own pace. */
     var syllablePace by boolean("syllablePace", false)
 
+    /** A seek in the player's own controls resyncs the lyrics, landing [playerSeekResyncOffsetMs] from the clock. */
+    var playerSeekResync by boolean("playerSeekResync", false)
+    var playerSeekResyncOffsetMs by int("playerSeekResyncOffsetMs", com.tx24.spicyplayer.playback.PlayerSeek.DEFAULT_OFFSET_MS, -1000..1000)
+    /** Seconds after a reader's last scroll that Braccato follows the song again; 0 waits for the button. */
+    var braccatoResumeAfterS by int("braccatoResumeAfterS", 2, 0..30)
+
     var scrollLeadEnabled by boolean("scrollLeadEnabled", false)
     var scrollLeadMs by int("scrollLeadMs", 250, 0..800)
     var smoothScrolling by boolean("smoothScrolling", false)
